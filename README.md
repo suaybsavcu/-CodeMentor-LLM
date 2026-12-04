@@ -1,6 +1,8 @@
 # CodeMentor-LLM 🤖📚
 
-Öğrencilere özel, kendi ders notların/kod örneklerin üzerinde çalışan bir **RAG (Retrieval-Augmented Generation) tabanlı kodlama mentoru**. Rocex Technology'nin Instagram için ürettiğin Python eğitim içeriklerini ve öğrenci sitendeki materyalleri "besleyerek" kişiselleştirilmiş bir öğretim asistanına dönüştürebilirsin.
+Ders notları ve kod örnekleri üzerinde çalışan bir **RAG (Retrieval-Augmented Generation) tabanlı kodlama mentoru**.
+
+> **Durum:** Erken aşama. Doküman yükleme (`ingest.py`) ve arama (`retriever.py`) çalışıyor. LLM bağlantısı ve chat arayüzü yol haritasında.
 
 ## 🎯 Amaç
 Öğrencilerin kendi ders materyallerine dayalı, halüsinasyonu azaltılmış, kaynak gösteren bir AI öğretmen yardımcısı.
@@ -27,47 +29,38 @@ LLM (Claude API veya açık kaynak Llama/Mistral) + bağlam → Cevap + kaynak r
 |---|---|
 | Embedding | sentence-transformers |
 | Vektör DB | ChromaDB |
-| LLM | Anthropic API (Claude) veya Ollama (yerel) |
-| Backend | FastAPI |
-| Frontend | Streamlit / basit chat arayüzü |
-| Doküman işleme | PyPDF2, python-docx |
+| LLM (planlanan) | Anthropic API (Claude) veya Ollama (yerel) |
+| Doküman işleme | pypdf |
 
 ## 📁 Proje Yapısı
 ```
-codementor-llm/
-├── data/
-│   └── course_materials/      # PDF, .md, .py ders içerikleri
-├── src/
-│   ├── ingest.py               # dökümanları parçalayıp vektör DB'ye ekler
-│   ├── retriever.py
-│   ├── llm_chain.py
-│   └── app.py                  # Streamlit chat arayüzü
-├── requirements.txt
-└── README.md
+├── ingest.py        # PDF/.md/.txt/.py dosyalarını parçalayıp ChromaDB'ye ekler
+├── retriever.py     # soruya en yakın parçaları kaynaklarıyla getirir
+└── requirements.txt
 ```
 
 ## 🚀 Kurulum
 ```bash
-git clone https://github.com/<kullanici-adi>/codementor-llm.git
-cd codementor-llm
 pip install -r requirements.txt
 
 # Ders materyallerini vektör veritabanına yükle
-python src/ingest.py --source data/course_materials/
+python ingest.py --source data/course_materials/
 
-# Uygulamayı başlat
-streamlit run src/app.py
+# Arama testi
+python retriever.py
 ```
 
 ## 💡 Örnek Senaryo
 > **Öğrenci:** "Python'da liste comprehension nasıl çalışır?"
-> **CodeMentor:** *(senin ders notlarından alıntı yaparak)* "Ders 4'teki örneğe göre..." + kod örneği + kaynak: `ders4_listeler.pdf, sayfa 3`
+> **CodeMentor:** *(ders notlarından alıntı yaparak)* "Ders 4'teki örneğe göre..." + kod örneği + kaynak: `ders4_listeler.pdf, sayfa 3`
 
 ## 📊 Değerlendirme
 - Retrieval doğruluğu (manuel test seti ile top-3 accuracy)
 - Cevapların kaynağa sadakati (faithfulness) — halüsinasyon oranı ölçümü
 
 ## 🗺 Yol Haritası
+- [ ] LLM bağlantısı (`llm_chain.py`)
+- [ ] Streamlit chat arayüzü
 - [ ] Türkçe embedding modeli ile karşılaştırma
 - [ ] Kod çalıştırma sandbox'ı entegrasyonu (öğrenci kodunu test edebilsin)
 - [ ] Öğrenci ilerleme takibi / zayıf konu tespiti
