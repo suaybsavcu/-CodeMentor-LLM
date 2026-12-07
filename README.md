@@ -36,6 +36,7 @@ LLM (Claude API veya açık kaynak Llama/Mistral) + bağlam → Cevap + kaynak r
 ```
 ├── ingest.py        # PDF/.md/.txt/.py dosyalarını parçalayıp ChromaDB'ye ekler
 ├── retriever.py     # soruya en yakın parçaları kaynaklarıyla getirir
+├── tests/           # pytest birim testleri (parçalama, id üretimi)
 └── requirements.txt
 ```
 
@@ -48,7 +49,13 @@ python ingest.py --source data/course_materials/
 
 # Arama testi
 python retriever.py
+
+# Birim testleri
+pip install pytest
+pytest -q
 ```
+
+> `ingest.py` tekrar çalıştırıldığında parçalar dosya yoluna göre `upsert` edilir; aynı dosya iki kez yüklenmez, değişen içerik güncellenir.
 
 ## 💡 Örnek Senaryo
 > **Öğrenci:** "Python'da liste comprehension nasıl çalışır?"
