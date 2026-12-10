@@ -36,7 +36,7 @@ LLM (Claude API veya açık kaynak Llama/Mistral) + bağlam → Cevap + kaynak r
 ```
 ├── ingest.py        # PDF/.md/.txt/.py dosyalarını parçalayıp ChromaDB'ye ekler
 ├── retriever.py     # soruya en yakın parçaları kaynaklarıyla getirir
-├── tests/           # pytest birim testleri (parçalama, id üretimi)
+├── tests/           # pytest birim testleri (parçalama, id üretimi, retrieval)
 └── requirements.txt
 ```
 
@@ -47,8 +47,8 @@ pip install -r requirements.txt
 # Ders materyallerini vektör veritabanına yükle
 python ingest.py --source data/course_materials/
 
-# Arama testi
-python retriever.py
+# Soruya en yakın parçaları getir (kaynaklarıyla)
+python retriever.py "Python'da liste comprehension nedir?" --top-k 4
 
 # Birim testleri
 pip install pytest
