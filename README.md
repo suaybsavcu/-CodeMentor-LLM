@@ -2,7 +2,7 @@
 
 Ders notları ve kod örnekleri üzerinde çalışan bir **RAG (Retrieval-Augmented Generation) tabanlı kodlama mentoru**.
 
-> **Durum:** Erken aşama. Doküman yükleme (`ingest.py`) ve arama (`retriever.py`) çalışıyor. LLM bağlantısı ve chat arayüzü yol haritasında.
+> **Durum:** Erken aşama. Doküman yükleme (`ingest.py`), arama (`retriever.py`) ve retrieval değerlendirmesi (`eval_retrieval.py`) çalışıyor. LLM bağlantısı ve chat arayüzü yol haritasında.
 
 ## 🎯 Amaç
 Öğrencilerin kendi ders materyallerine dayalı, halüsinasyonu azaltılmış, kaynak gösteren bir AI öğretmen yardımcısı.
@@ -36,6 +36,7 @@ LLM (Claude API veya açık kaynak Llama/Mistral) + bağlam → Cevap + kaynak r
 ```
 ├── ingest.py        # PDF/.md/.txt/.py dosyalarını parçalayıp ChromaDB'ye ekler
 ├── retriever.py     # soruya en yakın parçaları kaynaklarıyla getirir
+├── eval_retrieval.py # test setinde hit@k ve MRR ölçümü
 ├── tests/           # pytest birim testleri (parçalama, id üretimi, retrieval)
 └── requirements.txt
 ```
@@ -50,6 +51,9 @@ python ingest.py --source data/course_materials/
 # Soruya en yakın parçaları getir (kaynaklarıyla)
 python retriever.py "Python'da liste comprehension nedir?" --top-k 4
 
+# Retrieval değerlendirmesi (soru + beklenen kaynak dosyası içeren JSON test seti)
+python eval_retrieval.py --testset data/retrieval_testset.json --top-k 3
+
 # Birim testleri
 pip install pytest
 pytest -q
@@ -62,7 +66,7 @@ pytest -q
 > **CodeMentor:** *(ders notlarından alıntı yaparak)* "Ders 4'teki örneğe göre..." + kod örneği + kaynak: `ders4_listeler.pdf, sayfa 3`
 
 ## 📊 Değerlendirme
-- Retrieval doğruluğu (manuel test seti ile top-3 accuracy)
+- Retrieval doğruluğu: `eval_retrieval.py` manuel test setinde hit@k ve MRR hesaplar. Test seti biçimi: `[{"question": "...", "expected_source": "ders4_listeler.pdf"}]` (`expected_source` = yüklenen dosyanın adı)
 - Cevapların kaynağa sadakati (faithfulness) — halüsinasyon oranı ölçümü
 
 ## 🗺 Yol Haritası
