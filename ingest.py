@@ -1,6 +1,7 @@
 """CodeMentor-LLM - Ders materyallerini vektör veritabanına yükleme."""
 import argparse
 from pathlib import Path
+from typing import Any, Optional
 
 CHUNK_SIZE = 500       # karakter
 CHUNK_OVERLAP = 50
@@ -8,12 +9,17 @@ COLLECTION_NAME = "course_materials"
 SUPPORTED_SUFFIXES = (".pdf", ".md", ".txt", ".py")
 
 
-def read_pdf(path: Path) -> str:
-    """PDF dosyasındaki tüm sayfaların metnini birleştirir."""
+def read_pdf_pages(path: Path) -> list[str]:
+    """PDF dosyasındaki her sayfanın metnini ayrı ayrı döndürür."""
     from pypdf import PdfReader  # ağır bağımlılık: sadece gerektiğinde yükle
 
     reader = PdfReader(str(path))
-    return "\n".join(page.extract_text() or "" for page in reader.pages)
+    return [page.extract_text() or "" for page in reader.pages]
+
+
+def read_pdf(path: Path) -> str:
+    """PDF dosyasındaki tüm sayfaların metnini birleştirir."""
+    return "\n".join(read_pdf_pages(path))
 
 
 def read_text_like(path: Path) -> str:
@@ -26,6 +32,17 @@ def load_document(path: Path) -> str:
     if path.suffix.lower() == ".pdf":
         return read_pdf(path)
     return read_text_like(path)
+
+
+def load_pages(path: Path) -> list[tuple[Optional[int], str]]:
+    """Dosyayı (sayfa_no, metin) çiftleri olarak okur.
+
+    PDF'lerde sayfa numarası 1'den başlar; düz metin dosyaları tek parça
+    olarak ve sayfa numarası `None` ile döner.
+    """
+    if path.suffix.lower() == ".pdf":
+        return [(i, text) for i, text in enumerate(read_pdf_pages(path), 1)]
+    return [(None, read_text_like(path))]
 
 
 def chunk_text(text: str, chunk_size: int = CHUNK_SIZE, overlap: int = CHUNK_OVERLAP) -> list[str]:
@@ -61,8 +78,43 @@ def make_chunk_id(path: Path, source_root: Path, chunk_index: int) -> str:
     return f"{rel}::{chunk_index}"
 
 
-def ingest(source_dir: str, db_path: str = "chroma_db") -> int:
+def build_records(
+    pages: list[tuple[Optional[int], str]], path: Path, source_root: Path
+) -> tuple[list[str], list[str], list[dict[str, Any]]]:
+    """Sayfaları parçalayıp ChromaDB'ye yazılacak (ids, documents, metadatas) üretir.
+
+    Parçalar sayfa sınırını aşmaz; böylece her parça tek bir sayfaya atfedilebilir.
+    PDF parçalarının metadata'sında `page` alanı bulunur. `path` alanı dosyanın
+    kaynak klasöre göre yoludur ve yeniden yüklemede eski parçaları silmek için kullanılır.
+    """
+    rel = path.relative_to(source_root).as_posix()
+    ids, docs, metas = [], [], []
+    for page_no, text in pages:
+        for chunk in chunk_text(text):
+            meta: dict[str, Any] = {"source": path.name, "path": rel, "chunk_index": len(ids)}
+            if page_no is not None:
+                meta["page"] = page_no
+            ids.append(make_chunk_id(path, source_root, len(ids)))
+            docs.append(chunk)
+            metas.append(meta)
+    return ids, docs, metas
+
+
+def _open_collection(db_path: str):
+    import chromadb
+    from chromadb.utils import embedding_functions
+
+    client = chromadb.PersistentClient(path=db_path)
+    embed_fn = embedding_functions.SentenceTransformerEmbeddingFunction(
+        model_name="all-MiniLM-L6-v2"
+    )
+    return client.get_or_create_collection(name=COLLECTION_NAME, embedding_function=embed_fn)
+
+
+def ingest(source_dir: str, db_path: str = "chroma_db", collection=None) -> int:
     """Klasördeki desteklenen dosyaları parçalayıp ChromaDB'ye yükler.
+
+    `collection` verilirse onu kullanır (testler için); yoksa ChromaDB'ye bağlanır.
 
     Returns:
         Yüklenen toplam parça sayısı.
@@ -71,16 +123,8 @@ def ingest(source_dir: str, db_path: str = "chroma_db") -> int:
     if not source.is_dir():
         raise FileNotFoundError(f"Kaynak klasör bulunamadı: {source}")
 
-    import chromadb
-    from chromadb.utils import embedding_functions
-
-    client = chromadb.PersistentClient(path=db_path)
-    embed_fn = embedding_functions.SentenceTransformerEmbeddingFunction(
-        model_name="all-MiniLM-L6-v2"
-    )
-    collection = client.get_or_create_collection(
-        name=COLLECTION_NAME, embedding_function=embed_fn
-    )
+    if collection is None:
+        collection = _open_collection(db_path)
 
     total_chunks = 0
     files = sorted(
@@ -90,24 +134,22 @@ def ingest(source_dir: str, db_path: str = "chroma_db") -> int:
 
     for f in files:
         try:
-            text = load_document(f)
+            pages = load_pages(f)
         except Exception as e:
             print(f"  Atlandı ({f.name}): {e}")
             continue
 
-        chunks = chunk_text(text)
-        if not chunks:
+        ids, docs, metas = build_records(pages, f, source)
+        if not ids:
             print(f"  Atlandı ({f.name}): metin çıkarılamadı")
             continue
 
-        collection.upsert(
-            ids=[make_chunk_id(f, source, i) for i in range(len(chunks))],
-            documents=chunks,
-            metadatas=[{"source": f.name, "chunk_index": i} for i in range(len(chunks))],
-        )
-        total_chunks += len(chunks)
+        # Dosya kısaldıysa eski fazladan parçalar kalmasın: önce bu dosyanın parçalarını sil.
+        collection.delete(where={"path": metas[0]["path"]})
+        collection.upsert(ids=ids, documents=docs, metadatas=metas)
+        total_chunks += len(ids)
 
-        print(f"  Eklendi: {f.name} ({len(chunks)} parça)")
+        print(f"  Eklendi: {f.name} ({len(ids)} parça)")
 
     print(f"Tamamlandı. Toplam {total_chunks} parça vektör veritabanına yazıldı -> {db_path}")
     return total_chunks

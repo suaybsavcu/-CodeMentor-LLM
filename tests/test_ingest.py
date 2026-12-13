@@ -3,7 +3,14 @@ from pathlib import Path
 
 import pytest
 
-from ingest import SUPPORTED_SUFFIXES, chunk_text, load_document, make_chunk_id
+from ingest import (
+    SUPPORTED_SUFFIXES,
+    build_records,
+    chunk_text,
+    ingest,
+    load_document,
+    make_chunk_id,
+)
 
 
 def test_chunk_text_covers_whole_text_with_overlap():
@@ -45,3 +52,43 @@ def test_load_document_reads_text_files(tmp_path: Path):
     f.write_text("print('liste comprehension')\n", encoding="utf-8")
     assert "liste comprehension" in load_document(f)
     assert ".py" in SUPPORTED_SUFFIXES
+
+
+def test_build_records_keeps_chunks_within_pages(tmp_path: Path):
+    pdf = tmp_path / "ders4.pdf"
+    pages = [(1, "a" * 600), (2, "ikinci sayfa"), (3, "   ")]
+    ids, docs, metas = build_records(pages, pdf, tmp_path)
+
+    assert ids == ["ders4.pdf::0", "ders4.pdf::1", "ders4.pdf::2"]
+    assert [m["page"] for m in metas] == [1, 1, 2]
+    assert docs[2] == "ikinci sayfa"
+    assert all(m["path"] == "ders4.pdf" and m["source"] == "ders4.pdf" for m in metas)
+
+
+def test_build_records_text_file_has_no_page(tmp_path: Path):
+    f = tmp_path / "hafta1" / "notlar.md"
+    _, _, metas = build_records([(None, "kısa not")], f, tmp_path)
+    assert metas == [{"source": "notlar.md", "path": "hafta1/notlar.md", "chunk_index": 0}]
+
+
+class FakeCollection:
+    def __init__(self):
+        self.rows = {}
+
+    def delete(self, where):
+        self.rows = {k: v for k, v in self.rows.items() if v[1].get("path") != where["path"]}
+
+    def upsert(self, ids, documents, metadatas):
+        for i, d, m in zip(ids, documents, metadatas):
+            self.rows[i] = (d, m)
+
+
+def test_reingest_removes_stale_chunks_when_file_shrinks(tmp_path: Path):
+    f = tmp_path / "notlar.txt"
+    f.write_text("x" * 1200, encoding="utf-8")
+    col = FakeCollection()
+    assert ingest(str(tmp_path), collection=col) == 3
+
+    f.write_text("kısa", encoding="utf-8")
+    assert ingest(str(tmp_path), collection=col) == 1
+    assert list(col.rows) == ["notlar.txt::0"]

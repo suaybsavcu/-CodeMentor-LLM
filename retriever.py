@@ -9,22 +9,34 @@ DEFAULT_TOP_K = 4
 def results_to_chunks(results: dict[str, Any]) -> list[dict[str, Any]]:
     """ChromaDB `query` çıktısını (tek soru) düz bir parça listesine çevirir.
 
-    Her parça: {"text", "source", "distance"}. `distance` koleksiyonun mesafe
+    Her parça: {"text", "source", "page", "distance"}. `page` yalnızca PDF
+    parçalarında dolu, diğerlerinde None. `distance` koleksiyonun mesafe
     metriğidir (varsayılan L2); küçük değer = soruya daha yakın.
     """
     docs = results["documents"][0]
     metas = results["metadatas"][0]
     distances = results["distances"][0]
     return [
-        {"text": doc, "source": (meta or {}).get("source", "bilinmiyor"), "distance": dist}
+        {
+            "text": doc,
+            "source": (meta or {}).get("source", "bilinmiyor"),
+            "page": (meta or {}).get("page"),
+            "distance": dist,
+        }
         for doc, meta, dist in zip(docs, metas, distances)
     ]
+
+
+def format_source(chunk: dict[str, Any]) -> str:
+    """Kaynak etiketini üretir: "ders4.pdf, sayfa 3" ya da sadece dosya adı."""
+    page = chunk.get("page")
+    return f"{chunk['source']}, sayfa {page}" if page is not None else chunk["source"]
 
 
 def format_chunks(chunks: list[dict[str, Any]]) -> str:
     """Parçaları LLM'e bağlam olarak verilecek, kaynak etiketli metne çevirir."""
     return "\n\n---\n\n".join(
-        f"[Kaynak {i}: {c['source']}]\n{c['text']}" for i, c in enumerate(chunks, 1)
+        f"[Kaynak {i}: {format_source(c)}]\n{c['text']}" for i, c in enumerate(chunks, 1)
     )
 
 

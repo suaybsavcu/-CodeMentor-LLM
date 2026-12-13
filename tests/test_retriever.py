@@ -40,3 +40,15 @@ def test_retriever_passes_top_k_to_collection():
 def test_retriever_rejects_invalid_input(question, top_k):
     with pytest.raises(ValueError):
         Retriever(collection=FakeCollection()).query(question, top_k)
+
+
+def test_page_number_is_carried_into_source_label():
+    results = {
+        "documents": [["liste örneği", "notlar"]],
+        "metadatas": [[{"source": "ders4.pdf", "page": 3}, {"source": "hafta1.md"}]],
+        "distances": [[0.1, 0.2]],
+    }
+    chunks = results_to_chunks(results)
+    assert [c["page"] for c in chunks] == [3, None]
+    assert format_chunks(chunks).startswith("[Kaynak 1: ders4.pdf, sayfa 3]\nliste örneği")
+    assert "[Kaynak 2: hafta1.md]" in format_chunks(chunks)
