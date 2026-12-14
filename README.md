@@ -2,7 +2,7 @@
 
 Ders notları ve kod örnekleri üzerinde çalışan bir **RAG (Retrieval-Augmented Generation) tabanlı kodlama mentoru**.
 
-> **Durum:** Erken aşama. Doküman yükleme (`ingest.py`), arama (`retriever.py`) ve retrieval değerlendirmesi (`eval_retrieval.py`) çalışıyor. LLM bağlantısı ve chat arayüzü yol haritasında.
+> **Durum:** Erken aşama. Doküman yükleme (`ingest.py`), arama (`retriever.py`), retrieval değerlendirmesi (`eval_retrieval.py`) ve kaynak gösteren cevap üretimi (`llm_chain.py`, Anthropic API) çalışıyor. Chat arayüzü yol haritasında.
 
 ## 🎯 Amaç
 Öğrencilerin kendi ders materyallerine dayalı, halüsinasyonu azaltılmış, kaynak gösteren bir AI öğretmen yardımcısı.
@@ -29,7 +29,7 @@ LLM (Claude API veya açık kaynak Llama/Mistral) + bağlam → Cevap + kaynak r
 |---|---|
 | Embedding | sentence-transformers |
 | Vektör DB | ChromaDB |
-| LLM (planlanan) | Anthropic API (Claude) veya Ollama (yerel) |
+| LLM | Anthropic API (Claude); `complete(system, prompt)` arayüzüyle başka arka uç (ör. Ollama) eklenebilir |
 | Doküman işleme | pypdf |
 
 ## 📁 Proje Yapısı
@@ -37,6 +37,7 @@ LLM (Claude API veya açık kaynak Llama/Mistral) + bağlam → Cevap + kaynak r
 ├── ingest.py        # PDF/.md/.txt/.py dosyalarını parçalayıp ChromaDB'ye ekler
 ├── retriever.py     # soruya en yakın parçaları kaynaklarıyla getirir
 ├── eval_retrieval.py # test setinde hit@k ve MRR ölçümü
+├── llm_chain.py     # retrieval + LLM: [Kaynak N] atıflı cevap
 ├── tests/           # pytest birim testleri (parçalama, id üretimi, retrieval)
 └── requirements.txt
 ```
@@ -54,12 +55,21 @@ python retriever.py "Python'da liste comprehension nedir?" --top-k 4
 # Retrieval değerlendirmesi (soru + beklenen kaynak dosyası içeren JSON test seti)
 python eval_retrieval.py --testset data/retrieval_testset.json --top-k 3
 
+# Kaynak gösteren cevap (anahtar sadece ortam değişkeninden okunur)
+export ANTHROPIC_API_KEY=...
+python llm_chain.py "Python'da liste comprehension nedir?" --top-k 4 --max-distance 1.0
+
+# API çağırmadan LLM'e gidecek prompt'u görmek için
+python llm_chain.py "liste comprehension" --show-prompt
+
 # Birim testleri
 pip install pytest
 pytest -q
 ```
 
 > `ingest.py` tekrar çalıştırıldığında parçalar dosya yoluna göre `upsert` edilir; aynı dosya iki kez yüklenmez, değişen içerik güncellenir ve dosya kısaldıysa eski fazladan parçalar silinir.
+>
+> `llm_chain.py`, `--max-distance` verildiğinde sorudan uzak parçaları eler; hiç uygun parça kalmazsa LLM'i çağırmadan "materyallerde bulamadım" cevabı döner. Model `--model` ya da `CODEMENTOR_MODEL` ile seçilir.
 >
 > PDF'ler sayfa sayfa parçalanır (parçalar sayfa sınırını aşmaz) ve sayfa numarası metadata'ya yazılır; `retriever.py` kaynağı `ders4_listeler.pdf, sayfa 3` biçiminde gösterir.
 
@@ -72,7 +82,7 @@ pytest -q
 - Cevapların kaynağa sadakati (faithfulness) — halüsinasyon oranı ölçümü
 
 ## 🗺 Yol Haritası
-- [ ] LLM bağlantısı (`llm_chain.py`)
+- [x] LLM bağlantısı (`llm_chain.py`)
 - [ ] Streamlit chat arayüzü
 - [ ] Türkçe embedding modeli ile karşılaştırma
 - [ ] Kod çalıştırma sandbox'ı entegrasyonu (öğrenci kodunu test edebilsin)

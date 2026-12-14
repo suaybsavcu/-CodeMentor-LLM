@@ -1,0 +1,133 @@
+"""CodeMentor-LLM - Retrieval + LLM: kaynak gösteren cevap üretimi.
+
+Akış: soru -> Retriever (ChromaDB) -> bağlam + talimat -> LLM -> cevap + kaynak listesi.
+
+LLM katmanı değiştirilebilir: `complete(system, prompt) -> str` metodu olan her
+nesne kullanılabilir. Varsayılan arka uç Anthropic API'dir; anahtar yalnızca
+`ANTHROPIC_API_KEY` ortam değişkeninden okunur, koda yazılmaz.
+"""
+import argparse
+import os
+from dataclasses import dataclass, field
+from typing import Any, Optional, Protocol
+
+from retriever import DEFAULT_TOP_K, Retriever, format_chunks, format_source
+
+DEFAULT_MODEL = os.environ.get("CODEMENTOR_MODEL", "claude-sonnet-5-5")
+NO_CONTEXT_ANSWER = (
+    "Bu soruyu ders materyallerinde bulamadım. Soruyu farklı ifade etmeyi "
+    "ya da ilgili notları `ingest.py` ile yüklemeyi deneyebilirsin."
+)
+
+SYSTEM_PROMPT = (
+    "Sen CodeMentor adında bir programlama mentorusun. Yalnızca verilen ders "
+    "materyali parçalarına dayanarak Türkçe cevap ver. Kullandığın her bilgi için "
+    "[Kaynak N] biçiminde atıf yap. Cevap parçalarda yoksa bunu açıkça söyle ve "
+    "tahmin yürütme."
+)
+
+
+class LLM(Protocol):
+    def complete(self, system: str, prompt: str) -> str: ...
+
+
+@dataclass
+class Answer:
+    text: str
+    sources: list[str] = field(default_factory=list)
+    used_llm: bool = True
+
+
+def build_prompt(question: str, chunks: list[dict[str, Any]]) -> str:
+    """Kaynak etiketli bağlam ve soruyu tek bir kullanıcı mesajında birleştirir."""
+    return (
+        "Ders materyali parçaları:\n\n"
+        f"{format_chunks(chunks)}\n\n"
+        f"Soru: {question.strip()}\n\n"
+        "Cevabını yalnızca yukarıdaki parçalara dayandır ve [Kaynak N] ile atıf yap."
+    )
+
+
+def filter_chunks(chunks: list[dict[str, Any]], max_distance: Optional[float]) -> list[dict[str, Any]]:
+    """`max_distance` verilirse sorudan çok uzak (alakasız) parçaları eler."""
+    if max_distance is None:
+        return list(chunks)
+    return [c for c in chunks if c.get("distance") is not None and c["distance"] <= max_distance]
+
+
+def unique_sources(chunks: list[dict[str, Any]]) -> list[str]:
+    """Kaynak etiketlerini ilk görülme sırasıyla, tekrarsız döndürür."""
+    seen: list[str] = []
+    for c in chunks:
+        label = format_source(c)
+        if label not in seen:
+            seen.append(label)
+    return seen
+
+
+def answer_question(
+    question: str,
+    retriever: Any,
+    llm: LLM,
+    top_k: int = DEFAULT_TOP_K,
+    max_distance: Optional[float] = None,
+) -> Answer:
+    """Soruyu cevaplar. Uygun bağlam yoksa LLM çağrılmaz (halüsinasyonu önler)."""
+    chunks = filter_chunks(retriever.query(question, top_k), max_distance)
+    if not chunks:
+        return Answer(text=NO_CONTEXT_ANSWER, sources=[], used_llm=False)
+    text = llm.complete(SYSTEM_PROMPT, build_prompt(question, chunks))
+    return Answer(text=text.strip(), sources=unique_sources(chunks))
+
+
+class AnthropicLLM:
+    """Anthropic Messages API arka ucu (`pip install anthropic`)."""
+
+    def __init__(self, model: str = DEFAULT_MODEL, max_tokens: int = 1024):
+        if not os.environ.get("ANTHROPIC_API_KEY"):
+            raise RuntimeError("ANTHROPIC_API_KEY ortam değişkeni tanımlı değil")
+        import anthropic
+
+        self.client = anthropic.Anthropic()
+        self.model = model
+        self.max_tokens = max_tokens
+
+    def complete(self, system: str, prompt: str) -> str:
+        response = self.client.messages.create(
+            model=self.model,
+            max_tokens=self.max_tokens,
+            system=system,
+            messages=[{"role": "user", "content": prompt}],
+        )
+        return "".join(block.text for block in response.content if block.type == "text")
+
+
+def main() -> None:
+    parser = argparse.ArgumentParser(description="Ders materyallerine dayalı, kaynak gösteren cevap üretir.")
+    parser.add_argument("question", help="Sorulacak soru")
+    parser.add_argument("--top-k", type=int, default=DEFAULT_TOP_K)
+    parser.add_argument("--db-path", default="chroma_db")
+    parser.add_argument("--max-distance", type=float, default=None,
+                        help="Bu mesafeden uzak parçaları kullanma (alakasız bağlamı eler)")
+    parser.add_argument("--model", default=DEFAULT_MODEL)
+    parser.add_argument("--show-prompt", action="store_true",
+                        help="LLM çağırmadan oluşturulan prompt'u yazdır")
+    args = parser.parse_args()
+
+    retriever = Retriever(args.db_path)
+    if args.show_prompt:
+        chunks = filter_chunks(retriever.query(args.question, args.top_k), args.max_distance)
+        print(build_prompt(args.question, chunks))
+        return
+
+    result = answer_question(args.question, retriever, AnthropicLLM(args.model),
+                             top_k=args.top_k, max_distance=args.max_distance)
+    print(result.text)
+    if result.sources:
+        print("\nKaynaklar:")
+        for s in result.sources:
+            print(f"  - {s}")
+
+
+if __name__ == "__main__":
+    main()
