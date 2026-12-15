@@ -8,6 +8,7 @@ nesne kullanılabilir. Varsayılan arka uç Anthropic API'dir; anahtar yalnızca
 """
 import argparse
 import os
+import re
 from dataclasses import dataclass, field
 from typing import Any, Optional, Protocol
 
@@ -27,6 +28,9 @@ SYSTEM_PROMPT = (
 )
 
 
+CITATION_RE = re.compile(r"\[Kaynak\s+(\d+)(?::[^\]]*)?\]")
+
+
 class LLM(Protocol):
     def complete(self, system: str, prompt: str) -> str: ...
 
@@ -36,6 +40,22 @@ class Answer:
     text: str
     sources: list[str] = field(default_factory=list)
     used_llm: bool = True
+    # Cevapta geçen geçerli [Kaynak N] numaraları ve bağlamda olmayan (uydurma) numaralar.
+    cited: list[int] = field(default_factory=list)
+    invalid_citations: list[int] = field(default_factory=list)
+
+
+def check_citations(text: str, n_chunks: int) -> tuple[list[int], list[int]]:
+    """Cevaptaki [Kaynak N] atıflarını bağlamdaki parça sayısına göre doğrular.
+
+    Döndürür: (geçerli atıflar, geçersiz atıflar) — ikisi de sıralı ve tekrarsız.
+    Geçersiz atıf (ör. 3 parça varken [Kaynak 7]) modelin kaynak uydurduğunun işaretidir;
+    hiç atıf olmaması da sadakat açısından kötü bir işarettir.
+    """
+    numbers = sorted({int(n) for n in CITATION_RE.findall(text)})
+    valid = [n for n in numbers if 1 <= n <= n_chunks]
+    invalid = [n for n in numbers if not 1 <= n <= n_chunks]
+    return valid, invalid
 
 
 def build_prompt(question: str, chunks: list[dict[str, Any]]) -> str:
@@ -76,8 +96,9 @@ def answer_question(
     chunks = filter_chunks(retriever.query(question, top_k), max_distance)
     if not chunks:
         return Answer(text=NO_CONTEXT_ANSWER, sources=[], used_llm=False)
-    text = llm.complete(SYSTEM_PROMPT, build_prompt(question, chunks))
-    return Answer(text=text.strip(), sources=unique_sources(chunks))
+    text = llm.complete(SYSTEM_PROMPT, build_prompt(question, chunks)).strip()
+    cited, invalid = check_citations(text, len(chunks))
+    return Answer(text=text, sources=unique_sources(chunks), cited=cited, invalid_citations=invalid)
 
 
 class AnthropicLLM:
@@ -123,6 +144,10 @@ def main() -> None:
     result = answer_question(args.question, retriever, AnthropicLLM(args.model),
                              top_k=args.top_k, max_distance=args.max_distance)
     print(result.text)
+    if result.used_llm and not result.cited:
+        print("\n[Uyarı] Cevapta hiç [Kaynak N] atfı yok; materyale dayandığı doğrulanamadı.")
+    if result.invalid_citations:
+        print(f"\n[Uyarı] Bağlamda olmayan kaynak numaraları: {result.invalid_citations}")
     if result.sources:
         print("\nKaynaklar:")
         for s in result.sources:

@@ -71,6 +71,8 @@ pytest -q
 >
 > `llm_chain.py`, `--max-distance` verildiğinde sorudan uzak parçaları eler; hiç uygun parça kalmazsa LLM'i çağırmadan "materyallerde bulamadım" cevabı döner. Model `--model` ya da `CODEMENTOR_MODEL` ile seçilir.
 >
+> `llm_chain.py`, cevaptaki `[Kaynak N]` atıflarını bağlamdaki parça sayısına göre kontrol eder (`check_citations`): hiç atıf yoksa ya da bağlamda olmayan bir kaynak numarası uydurulmuşsa uyarı yazdırır.
+>
 > PDF'ler sayfa sayfa parçalanır (parçalar sayfa sınırını aşmaz) ve sayfa numarası metadata'ya yazılır; `retriever.py` kaynağı `ders4_listeler.pdf, sayfa 3` biçiminde gösterir.
 
 ## 💡 Örnek Senaryo
@@ -79,7 +81,7 @@ pytest -q
 
 ## 📊 Değerlendirme
 - Retrieval doğruluğu: `eval_retrieval.py` manuel test setinde hit@k ve MRR hesaplar. Test seti biçimi: `[{"question": "...", "expected_source": "ders4_listeler.pdf"}]` (`expected_source` = yüklenen dosyanın adı)
-- Cevapların kaynağa sadakati (faithfulness) — halüsinasyon oranı ölçümü
+- Cevapların kaynağa sadakati (faithfulness) — ilk adım: `check_citations` ile atıfsız ve geçersiz atıflı cevapların tespiti; halüsinasyon oranı ölçümü yol haritasında
 
 ## 🗺 Yol Haritası
 - [x] LLM bağlantısı (`llm_chain.py`)
