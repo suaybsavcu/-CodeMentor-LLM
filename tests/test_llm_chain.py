@@ -4,10 +4,13 @@ import pytest
 import llm_chain
 from llm_chain import (
     NO_CONTEXT_ANSWER,
+    Answer,
     answer_question,
+    answer_warnings,
     build_prompt,
     check_citations,
     filter_chunks,
+    format_answer,
     unique_sources,
 )
 
@@ -86,3 +89,24 @@ def test_answer_reports_cited_and_invalid_citations():
     ans = answer_question("comprehension?", FakeRetriever(CHUNKS), llm, top_k=2)
     assert ans.cited == [1]
     assert ans.invalid_citations == [5]
+
+
+def test_answer_warnings_flags_missing_and_invalid_citations():
+    assert answer_warnings(Answer(text="ok", cited=[1])) == []
+    assert len(answer_warnings(Answer(text="atıfsız"))) == 1
+    warnings = answer_warnings(Answer(text="x [Kaynak 9]", cited=[1], invalid_citations=[9]))
+    assert len(warnings) == 1 and "[9]" in warnings[0]
+
+
+def test_no_context_answer_has_no_citation_warning():
+    assert answer_warnings(Answer(text=NO_CONTEXT_ANSWER, used_llm=False)) == []
+
+
+def test_format_answer_plain_and_markdown():
+    ans = Answer(text="Cevap [Kaynak 1]", sources=["ders4.pdf, sayfa 3"], cited=[1])
+    plain = format_answer(ans)
+    assert plain.startswith("Cevap [Kaynak 1]")
+    assert "Kaynaklar:\n  - ders4.pdf, sayfa 3" in plain
+    md = format_answer(ans, markdown=True)
+    assert "**Kaynaklar:**\n- ders4.pdf, sayfa 3" in md
+    assert "Uyarı" not in md and "⚠️" not in md

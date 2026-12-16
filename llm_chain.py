@@ -101,6 +101,32 @@ def answer_question(
     return Answer(text=text, sources=unique_sources(chunks), cited=cited, invalid_citations=invalid)
 
 
+def answer_warnings(answer: Answer) -> list[str]:
+    """Cevabın kaynağa sadakatiyle ilgili uyarıları döndürür (CLI ve arayüz ortak kullanır)."""
+    warnings = []
+    if answer.used_llm and not answer.cited:
+        warnings.append("Cevapta hiç [Kaynak N] atfı yok; materyale dayandığı doğrulanamadı.")
+    if answer.invalid_citations:
+        warnings.append(f"Bağlamda olmayan kaynak numaraları: {answer.invalid_citations}")
+    return warnings
+
+
+def format_answer(answer: Answer, markdown: bool = False) -> str:
+    """Cevabı uyarılar ve kaynak listesiyle birlikte tek bir metne dönüştürür.
+
+    ``markdown=True`` Streamlit gibi arayüzler için kaynakları madde listesi ve
+    uyarıları alıntı olarak biçimler; aksi halde düz terminal çıktısı üretir.
+    """
+    parts = [answer.text]
+    for w in answer_warnings(answer):
+        parts.append(f"> ⚠️ {w}" if markdown else f"[Uyarı] {w}")
+    if answer.sources:
+        header = "**Kaynaklar:**" if markdown else "Kaynaklar:"
+        bullet = "- " if markdown else "  - "
+        parts.append(header + "\n" + "\n".join(f"{bullet}{s}" for s in answer.sources))
+    return "\n\n".join(parts)
+
+
 class AnthropicLLM:
     """Anthropic Messages API arka ucu (`pip install anthropic`)."""
 
@@ -143,15 +169,7 @@ def main() -> None:
 
     result = answer_question(args.question, retriever, AnthropicLLM(args.model),
                              top_k=args.top_k, max_distance=args.max_distance)
-    print(result.text)
-    if result.used_llm and not result.cited:
-        print("\n[Uyarı] Cevapta hiç [Kaynak N] atfı yok; materyale dayandığı doğrulanamadı.")
-    if result.invalid_citations:
-        print(f"\n[Uyarı] Bağlamda olmayan kaynak numaraları: {result.invalid_citations}")
-    if result.sources:
-        print("\nKaynaklar:")
-        for s in result.sources:
-            print(f"  - {s}")
+    print(format_answer(result))
 
 
 if __name__ == "__main__":

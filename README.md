@@ -38,6 +38,7 @@ LLM (Claude API veya açık kaynak Llama/Mistral) + bağlam → Cevap + kaynak r
 ├── retriever.py     # soruya en yakın parçaları kaynaklarıyla getirir
 ├── eval_retrieval.py # test setinde hit@k ve MRR ölçümü
 ├── llm_chain.py     # retrieval + LLM: [Kaynak N] atıflı cevap
+├── app.py           # Streamlit chat arayüzü (llm_chain akışını kullanır)
 ├── tests/           # pytest birim testleri (parçalama, id üretimi, retrieval)
 └── requirements.txt
 ```
@@ -62,6 +63,9 @@ python llm_chain.py "Python'da liste comprehension nedir?" --top-k 4 --max-dista
 # API çağırmadan LLM'e gidecek prompt'u görmek için
 python llm_chain.py "liste comprehension" --show-prompt
 
+# Streamlit chat arayüzü (top-k, max distance ve model kenar çubuğundan seçilir)
+streamlit run app.py
+
 # Birim testleri
 pip install pytest
 pytest -q
@@ -85,7 +89,7 @@ pytest -q
 
 ## 🗺 Yol Haritası
 - [x] LLM bağlantısı (`llm_chain.py`)
-- [ ] Streamlit chat arayüzü
+- [x] Streamlit chat arayüzü (`app.py`)
 - [ ] Türkçe embedding modeli ile karşılaştırma
 - [ ] Kod çalıştırma sandbox'ı entegrasyonu (öğrenci kodunu test edebilsin)
 - [ ] Öğrenci ilerleme takibi / zayıf konu tespiti
