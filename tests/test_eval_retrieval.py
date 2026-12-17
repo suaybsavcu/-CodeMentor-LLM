@@ -64,3 +64,46 @@ def test_load_testset_validates_fields(tmp_path):
     empty.write_text("[]", encoding="utf-8")
     with pytest.raises(ValueError):
         load_testset(str(empty))
+
+
+class PagedCollection:
+    """Aynı PDF'in farklı sayfalarını döndüren sahte koleksiyon."""
+
+    def query(self, query_texts, n_results):
+        metas = [{"source": "ders4.pdf", "page": 2}, {"source": "ders4.pdf", "page": 3}, {"source": "ders3.md"}]
+        metas = metas[:n_results]
+        return {
+            "documents": [["parça"] * len(metas)],
+            "metadatas": [metas],
+            "distances": [[0.1 * i for i in range(len(metas))]],
+        }
+
+
+def test_first_hit_rank_with_page():
+    sources, pages = ["a.pdf", "a.pdf", "b.md"], [2, 3, None]
+    assert first_hit_rank(sources, "a.pdf", pages, expected_page=3) == 2
+    assert first_hit_rank(sources, "a.pdf", pages, expected_page=9) is None
+    assert first_hit_rank(sources, "a.pdf", pages) == 1
+    with pytest.raises(ValueError):
+        first_hit_rank(sources, "a.pdf", expected_page=3)
+
+
+def test_evaluate_page_level_hits():
+    testset = [
+        {"question": "q1", "expected_source": "ders4.pdf", "expected_page": 3},  # rank 2
+        {"question": "q2", "expected_source": "ders4.pdf"},                      # rank 1 (sayfa önemsiz)
+        {"question": "q3", "expected_source": "ders4.pdf", "expected_page": 7},  # yok
+    ]
+    r = evaluate(Retriever(collection=PagedCollection()), testset, top_k=3)
+    assert [q["rank"] for q in r["per_question"]] == [2, 1, None]
+    assert r["mrr"] == pytest.approx((0.5 + 1 + 0) / 3)
+    assert r["per_question"][0]["retrieved"][0] == "ders4.pdf, sayfa 2"
+
+
+def test_load_testset_validates_expected_page(tmp_path):
+    for bad_page in (0, -1, "3", 2.5, True):
+        path = tmp_path / "bad_page.json"
+        path.write_text(json.dumps([{"question": "q", "expected_source": "a.pdf", "expected_page": bad_page}]),
+                        encoding="utf-8")
+        with pytest.raises(ValueError):
+            load_testset(str(path))

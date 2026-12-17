@@ -10,6 +10,11 @@ Test seti JSON dosyası, her soru için beklenen kaynak dosya adını içerir
       {"question": "for döngüsü nasıl yazılır?", "expected_source": "ders3_donguler.md"}
     ]
 
+PDF kaynaklarında isteğe bağlı `expected_page` (1'den başlayan sayfa numarası)
+verilirse isabet sayfa düzeyinde aranır: hem dosya hem sayfa eşleşmeli.
+
+    {"question": "Liste comprehension nedir?", "expected_source": "ders4_listeler.pdf", "expected_page": 3}
+
 Kullanım:
     python eval_retrieval.py --testset data/retrieval_testset.json --top-k 3
 """
@@ -17,19 +22,28 @@ import argparse
 import json
 from typing import Any, Optional
 
-from retriever import DEFAULT_TOP_K, Retriever
+from retriever import DEFAULT_TOP_K, Retriever, format_source
 
 
-def first_hit_rank(sources: list[str], expected: str) -> Optional[int]:
-    """Beklenen kaynağın ilk göründüğü sıra (1'den başlar); hiç yoksa None."""
+def first_hit_rank(sources: list[str], expected: str, pages: Optional[list[Optional[int]]] = None,
+                   expected_page: Optional[int] = None) -> Optional[int]:
+    """Beklenen kaynağın ilk göründüğü sıra (1'den başlar); hiç yoksa None.
+
+    `expected_page` verilirse parça sayfası da eşleşmeli (`pages`, `sources` ile aynı sırada).
+    """
+    if expected_page is not None and pages is None:
+        raise ValueError("expected_page verildiğinde pages listesi de gerekli")
     for rank, source in enumerate(sources, 1):
-        if source == expected:
+        if source != expected:
+            continue
+        if expected_page is None or pages[rank - 1] == expected_page:
             return rank
     return None
 
 
-def load_testset(path: str) -> list[dict[str, str]]:
-    """Test setini okur ve her örnekte `question` ile `expected_source` olduğunu doğrular."""
+def load_testset(path: str) -> list[dict[str, Any]]:
+    """Test setini okur; her örnekte `question` ile `expected_source` olduğunu ve
+    `expected_page` varsa pozitif bir tam sayı olduğunu doğrular."""
     with open(path, encoding="utf-8") as f:
         data = json.load(f)
     if not isinstance(data, list) or not data:
@@ -37,24 +51,30 @@ def load_testset(path: str) -> list[dict[str, str]]:
     for i, item in enumerate(data):
         if not isinstance(item, dict) or not item.get("question") or not item.get("expected_source"):
             raise ValueError(f"{i}. örnekte 'question' ve 'expected_source' zorunlu")
+        page = item.get("expected_page")
+        if page is not None and (isinstance(page, bool) or not isinstance(page, int) or page < 1):
+            raise ValueError(f"{i}. örnekte 'expected_page' pozitif tam sayı olmalı, verilen: {page!r}")
     return data
 
 
-def evaluate(retriever: Retriever, testset: list[dict[str, str]], top_k: int = DEFAULT_TOP_K) -> dict[str, Any]:
+def evaluate(retriever: Retriever, testset: list[dict[str, Any]], top_k: int = DEFAULT_TOP_K) -> dict[str, Any]:
     """Her soru için retrieval yapar; hit@k, MRR@k ve soru bazlı sonuçları döndürür.
 
-    hit@k: beklenen kaynak ilk k parçada en az bir kez geçiyorsa 1.
+    hit@k: beklenen kaynak (ve varsa `expected_page`) ilk k parçada en az bir kez geçiyorsa 1.
     MRR@k: 1 / (ilk isabet sırası), isabet yoksa 0; sorular üzerinden ortalama.
     """
     rows = []
     for item in testset:
         chunks = retriever.query(item["question"], top_k=top_k)
-        rank = first_hit_rank([c["source"] for c in chunks], item["expected_source"])
+        expected_page = item.get("expected_page")
+        rank = first_hit_rank([c["source"] for c in chunks], item["expected_source"],
+                              pages=[c.get("page") for c in chunks], expected_page=expected_page)
         rows.append({
             "question": item["question"],
             "expected_source": item["expected_source"],
+            "expected_page": expected_page,
             "rank": rank,
-            "retrieved": [c["source"] for c in chunks],
+            "retrieved": [format_source(c) for c in chunks],
         })
     n = len(rows)
     hits = sum(r["rank"] is not None for r in rows)
@@ -73,7 +93,8 @@ def main() -> None:
     result = evaluate(Retriever(args.db_path), load_testset(args.testset), args.top_k)
     for r in result["per_question"]:
         mark = f"#{r['rank']}" if r["rank"] else "YOK"
-        print(f"[{mark:>3}] {r['question']}  (beklenen: {r['expected_source']})")
+        expected = format_source({"source": r["expected_source"], "page": r["expected_page"]})
+        print(f"[{mark:>3}] {r['question']}  (beklenen: {expected})")
     print(f"\nn={result['n']}  hit@{args.top_k}={result['hit_at_k']:.3f}  MRR@{args.top_k}={result['mrr']:.3f}")
 
     if args.output_json:

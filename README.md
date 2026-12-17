@@ -2,7 +2,7 @@
 
 Ders notları ve kod örnekleri üzerinde çalışan bir **RAG (Retrieval-Augmented Generation) tabanlı kodlama mentoru**.
 
-> **Durum:** Erken aşama. Doküman yükleme (`ingest.py`), arama (`retriever.py`), retrieval değerlendirmesi (`eval_retrieval.py`) ve kaynak gösteren cevap üretimi (`llm_chain.py`, Anthropic API) çalışıyor. Chat arayüzü yol haritasında.
+> **Durum:** Erken aşama. Doküman yükleme (`ingest.py`), arama (`retriever.py`), retrieval değerlendirmesi (`eval_retrieval.py`), kaynak gösteren cevap üretimi (`llm_chain.py`, Anthropic API) ve Streamlit chat arayüzü (`app.py`) çalışıyor.
 
 ## 🎯 Amaç
 Öğrencilerin kendi ders materyallerine dayalı, halüsinasyonu azaltılmış, kaynak gösteren bir AI öğretmen yardımcısı.
@@ -84,7 +84,7 @@ pytest -q
 > **CodeMentor:** *(ders notlarından alıntı yaparak)* "Ders 4'teki örneğe göre..." + kod örneği + kaynak: `ders4_listeler.pdf, sayfa 3`
 
 ## 📊 Değerlendirme
-- Retrieval doğruluğu: `eval_retrieval.py` manuel test setinde hit@k ve MRR hesaplar. Test seti biçimi: `[{"question": "...", "expected_source": "ders4_listeler.pdf"}]` (`expected_source` = yüklenen dosyanın adı)
+- Retrieval doğruluğu: `eval_retrieval.py` manuel test setinde hit@k ve MRR hesaplar. Test seti biçimi: `[{"question": "...", "expected_source": "ders4_listeler.pdf", "expected_page": 3}]` (`expected_source` = yüklenen dosyanın adı; `expected_page` isteğe bağlı, verilirse PDF'te sayfa düzeyinde isabet aranır)
 - Cevapların kaynağa sadakati (faithfulness) — ilk adım: `check_citations` ile atıfsız ve geçersiz atıflı cevapların tespiti; halüsinasyon oranı ölçümü yol haritasında
 
 ## 🗺 Yol Haritası
