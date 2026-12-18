@@ -3,7 +3,7 @@ import json
 
 import pytest
 
-from eval_retrieval import evaluate, first_hit_rank, load_testset
+from eval_retrieval import distance_stats, evaluate, first_hit_rank, load_testset
 from retriever import Retriever
 
 
@@ -107,3 +107,19 @@ def test_load_testset_validates_expected_page(tmp_path):
                         encoding="utf-8")
         with pytest.raises(ValueError):
             load_testset(str(path))
+
+
+def test_distance_stats():
+    assert distance_stats([]) is None
+    assert distance_stats([0.3, 0.1, 0.2]) == pytest.approx({"min": 0.1, "median": 0.2, "max": 0.3})
+
+
+def test_evaluate_reports_hit_distances():
+    testset = [
+        {"question": "liste nedir", "expected_source": "ders4.pdf"},    # rank 1 -> 0.0
+        {"question": "döngü nedir", "expected_source": "ders3.md"},     # rank 2 -> 0.1
+        {"question": "sınıf nedir", "expected_source": "ders9.pdf"},    # yok
+    ]
+    r = evaluate(Retriever(collection=KeywordCollection()), testset, top_k=3)
+    assert [q["hit_distance"] for q in r["per_question"]] == pytest.approx([0.0, 0.1, None])
+    assert r["hit_distance_stats"] == pytest.approx({"min": 0.0, "median": 0.05, "max": 0.1})

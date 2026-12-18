@@ -84,7 +84,7 @@ pytest -q
 > **CodeMentor:** *(ders notlarından alıntı yaparak)* "Ders 4'teki örneğe göre..." + kod örneği + kaynak: `ders4_listeler.pdf, sayfa 3`
 
 ## 📊 Değerlendirme
-- Retrieval doğruluğu: `eval_retrieval.py` manuel test setinde hit@k ve MRR hesaplar. Test seti biçimi: `[{"question": "...", "expected_source": "ders4_listeler.pdf", "expected_page": 3}]` (`expected_source` = yüklenen dosyanın adı; `expected_page` isteğe bağlı, verilirse PDF'te sayfa düzeyinde isabet aranır)
+- Retrieval doğruluğu: `eval_retrieval.py` manuel test setinde hit@k ve MRR hesaplar. Test seti biçimi: `[{"question": "...", "expected_source": "ders4_listeler.pdf", "expected_page": 3}]` (`expected_source` = yüklenen dosyanın adı; `expected_page` isteğe bağlı, verilirse PDF'te sayfa düzeyinde isabet aranır). Ayrıca isabet eden parçaların mesafe özetini (min / medyan / max) yazdırır; `llm_chain.py --max-distance` eşiğini seçerken referans olarak kullanılır
 - Cevapların kaynağa sadakati (faithfulness) — ilk adım: `check_citations` ile atıfsız ve geçersiz atıflı cevapların tespiti; halüsinasyon oranı ölçümü yol haritasında
 
 ## 🗺 Yol Haritası

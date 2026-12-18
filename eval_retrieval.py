@@ -20,6 +20,7 @@ Kullanım:
 """
 import argparse
 import json
+import statistics
 from typing import Any, Optional
 
 from retriever import DEFAULT_TOP_K, Retriever, format_source
@@ -39,6 +40,17 @@ def first_hit_rank(sources: list[str], expected: str, pages: Optional[list[Optio
         if expected_page is None or pages[rank - 1] == expected_page:
             return rank
     return None
+
+
+def distance_stats(distances: list[float]) -> Optional[dict[str, float]]:
+    """İsabet eden parçaların mesafe özeti (min / medyan / max); liste boşsa None.
+
+    `llm_chain.py --max-distance` için veriye dayalı bir eşik seçmeye yarar: eşik
+    isabet mesafelerinin max'ından küçük seçilirse doğru parçalar da elenir.
+    """
+    if not distances:
+        return None
+    return {"min": min(distances), "median": statistics.median(distances), "max": max(distances)}
 
 
 def load_testset(path: str) -> list[dict[str, Any]]:
@@ -62,6 +74,7 @@ def evaluate(retriever: Retriever, testset: list[dict[str, Any]], top_k: int = D
 
     hit@k: beklenen kaynak (ve varsa `expected_page`) ilk k parçada en az bir kez geçiyorsa 1.
     MRR@k: 1 / (ilk isabet sırası), isabet yoksa 0; sorular üzerinden ortalama.
+    hit_distance_stats: ilk isabet eden parçaların mesafe özeti (bkz. `distance_stats`).
     """
     rows = []
     for item in testset:
@@ -74,12 +87,15 @@ def evaluate(retriever: Retriever, testset: list[dict[str, Any]], top_k: int = D
             "expected_source": item["expected_source"],
             "expected_page": expected_page,
             "rank": rank,
+            "hit_distance": chunks[rank - 1].get("distance") if rank else None,
             "retrieved": [format_source(c) for c in chunks],
         })
     n = len(rows)
     hits = sum(r["rank"] is not None for r in rows)
     mrr = sum(1.0 / r["rank"] for r in rows if r["rank"] is not None) / n if n else 0.0
-    return {"top_k": top_k, "n": n, "hit_at_k": hits / n if n else 0.0, "mrr": mrr, "per_question": rows}
+    hit_distances = [r["hit_distance"] for r in rows if r["hit_distance"] is not None]
+    return {"top_k": top_k, "n": n, "hit_at_k": hits / n if n else 0.0, "mrr": mrr,
+            "hit_distance_stats": distance_stats(hit_distances), "per_question": rows}
 
 
 def main() -> None:
@@ -96,6 +112,10 @@ def main() -> None:
         expected = format_source({"source": r["expected_source"], "page": r["expected_page"]})
         print(f"[{mark:>3}] {r['question']}  (beklenen: {expected})")
     print(f"\nn={result['n']}  hit@{args.top_k}={result['hit_at_k']:.3f}  MRR@{args.top_k}={result['mrr']:.3f}")
+    stats = result["hit_distance_stats"]
+    if stats:
+        print(f"isabet mesafeleri: min={stats['min']:.3f}  medyan={stats['median']:.3f}  max={stats['max']:.3f}"
+              "  (llm_chain.py --max-distance için referans)")
 
     if args.output_json:
         with open(args.output_json, "w", encoding="utf-8") as f:
