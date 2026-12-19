@@ -154,6 +154,7 @@ def main() -> None:
     parser.add_argument("question", help="Sorulacak soru")
     parser.add_argument("--top-k", type=int, default=DEFAULT_TOP_K)
     parser.add_argument("--db-path", default="chroma_db")
+    parser.add_argument("--embedding-model", default=None, help="ingest.py'de kullanılan model")
     parser.add_argument("--max-distance", type=float, default=None,
                         help="Bu mesafeden uzak parçaları kullanma (alakasız bağlamı eler)")
     parser.add_argument("--model", default=DEFAULT_MODEL)
@@ -161,7 +162,7 @@ def main() -> None:
                         help="LLM çağırmadan oluşturulan prompt'u yazdır")
     args = parser.parse_args()
 
-    retriever = Retriever(args.db_path)
+    retriever = Retriever(args.db_path, embedding_model=args.embedding_model)
     if args.show_prompt:
         chunks = filter_chunks(retriever.query(args.question, args.top_k), args.max_distance)
         print(build_prompt(args.question, chunks))

@@ -1,8 +1,9 @@
 """CodeMentor-LLM - Vektör veritabanından ilgili parçaları getirme (retrieval)."""
 import argparse
-from typing import Any
+from typing import Any, Optional
 
-COLLECTION_NAME = "course_materials"
+from embeddings import open_collection
+
 DEFAULT_TOP_K = 4
 
 
@@ -41,19 +42,19 @@ def format_chunks(chunks: list[dict[str, Any]]) -> str:
 
 
 class Retriever:
-    def __init__(self, db_path: str = "chroma_db", collection=None):
-        """`collection` verilirse onu kullanır (testler için); yoksa ChromaDB'ye bağlanır."""
-        if collection is None:
-            import chromadb
-            from chromadb.utils import embedding_functions
+    def __init__(
+        self,
+        db_path: str = "chroma_db",
+        collection=None,
+        embedding_model: Optional[str] = None,
+    ):
+        """`collection` verilirse onu kullanır (testler için); yoksa ChromaDB'ye bağlanır.
 
-            client = chromadb.PersistentClient(path=db_path)
-            embed_fn = embedding_functions.SentenceTransformerEmbeddingFunction(
-                model_name="all-MiniLM-L6-v2"
-            )
-            collection = client.get_or_create_collection(
-                name=COLLECTION_NAME, embedding_function=embed_fn
-            )
+        `embedding_model`, koleksiyonun oluşturulduğu modelle aynı olmalıdır
+        (bkz. embeddings.py); farklıysa ValueError fırlatılır.
+        """
+        if collection is None:
+            collection = open_collection(db_path, embedding_model)
         self.collection = collection
 
     def query(self, question: str, top_k: int = DEFAULT_TOP_K) -> list[dict[str, Any]]:
@@ -74,9 +75,11 @@ def main() -> None:
     parser.add_argument("question", help="Aranacak soru")
     parser.add_argument("--top-k", type=int, default=DEFAULT_TOP_K, help="Getirilecek parça sayısı")
     parser.add_argument("--db-path", default="chroma_db", help="ChromaDB klasörü")
+    parser.add_argument("--embedding-model", default=None, help="ingest.py'de kullanılan model")
     args = parser.parse_args()
 
-    print(Retriever(args.db_path).format_context(args.question, args.top_k))
+    retriever = Retriever(args.db_path, embedding_model=args.embedding_model)
+    print(retriever.format_context(args.question, args.top_k))
 
 
 if __name__ == "__main__":

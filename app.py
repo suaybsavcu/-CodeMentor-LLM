@@ -9,6 +9,7 @@ Arayüz, CLI ile aynı `answer_question` akışını kullanır: retrieval -> LLM
 """
 import streamlit as st
 
+from embeddings import resolve_embed_model
 from llm_chain import DEFAULT_MODEL, AnthropicLLM, answer_question, format_answer
 from retriever import DEFAULT_TOP_K, Retriever
 
@@ -18,6 +19,8 @@ st.title("🧑‍🏫 CodeMentor — Ders Materyali Asistanı")
 with st.sidebar:
     st.header("Ayarlar")
     db_path = st.text_input("ChromaDB klasörü", value="chroma_db")
+    embed_model = st.text_input("Embedding modeli", value=resolve_embed_model(),
+                                help="ingest.py'de kullanılan sentence-transformers modeli")
     top_k = st.slider("Getirilecek parça (top-k)", min_value=1, max_value=10, value=DEFAULT_TOP_K)
     use_max_distance = st.checkbox("Uzak parçaları ele (max distance)")
     max_distance = st.number_input("max distance", min_value=0.0, value=1.0, step=0.1,
@@ -28,8 +31,8 @@ with st.sidebar:
 
 
 @st.cache_resource
-def get_retriever(path: str) -> Retriever:
-    return Retriever(path)
+def get_retriever(path: str, embedding_model: str) -> Retriever:
+    return Retriever(path, embedding_model=embedding_model)
 
 
 @st.cache_resource
@@ -55,7 +58,7 @@ if question:
             with st.spinner("Materyaller taranıyor..."):
                 result = answer_question(
                     question,
-                    get_retriever(db_path),
+                    get_retriever(db_path, embed_model),
                     get_llm(model),
                     top_k=top_k,
                     max_distance=max_distance if use_max_distance else None,

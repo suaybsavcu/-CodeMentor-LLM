@@ -34,6 +34,7 @@ LLM (Claude API veya açık kaynak Llama/Mistral) + bağlam → Cevap + kaynak r
 
 ## 📁 Proje Yapısı
 ```
+├── embeddings.py    # embedding modeli seçimi + koleksiyonu açma (model uyuşmazlığı kontrolü)
 ├── ingest.py        # PDF/.md/.txt/.py dosyalarını parçalayıp ChromaDB'ye ekler
 ├── retriever.py     # soruya en yakın parçaları kaynaklarıyla getirir
 ├── eval_retrieval.py # test setinde hit@k ve MRR ölçümü
@@ -56,6 +57,10 @@ python retriever.py "Python'da liste comprehension nedir?" --top-k 4
 # Retrieval değerlendirmesi (soru + beklenen kaynak dosyası içeren JSON test seti)
 python eval_retrieval.py --testset data/retrieval_testset.json --top-k 3
 
+# Farklı bir embedding modeliyle ayrı bir veritabanına yükleyip karşılaştır
+python ingest.py --source data/course_materials/ --db-path chroma_e5 --embedding-model intfloat/multilingual-e5-small
+python eval_retrieval.py --testset data/retrieval_testset.json --db-path chroma_e5 --embedding-model intfloat/multilingual-e5-small --output-json e5.json
+
 # Kaynak gösteren cevap (anahtar sadece ortam değişkeninden okunur)
 export ANTHROPIC_API_KEY=...
 python llm_chain.py "Python'da liste comprehension nedir?" --top-k 4 --max-distance 1.0
@@ -77,6 +82,8 @@ pytest -q
 >
 > `llm_chain.py`, cevaptaki `[Kaynak N]` atıflarını bağlamdaki parça sayısına göre kontrol eder (`check_citations`): hiç atıf yoksa ya da bağlamda olmayan bir kaynak numarası uydurulmuşsa uyarı yazdırır.
 >
+> Embedding modeli `--embedding-model` > `CODEMENTOR_EMBED_MODEL` > `all-MiniLM-L6-v2` sırasıyla seçilir ve koleksiyon oluşturulurken metadata'ya yazılır. Veritabanı başka bir modelle sorgulanmaya çalışılırsa (vektörler karşılaştırılamaz) açıklayıcı bir hata verilir; her model için ayrı `--db-path` kullanın. `eval_retrieval.py --output-json` çıktısı kullanılan modeli de içerir.
+>
 > PDF'ler sayfa sayfa parçalanır (parçalar sayfa sınırını aşmaz) ve sayfa numarası metadata'ya yazılır; `retriever.py` kaynağı `ders4_listeler.pdf, sayfa 3` biçiminde gösterir.
 
 ## 💡 Örnek Senaryo
@@ -90,7 +97,7 @@ pytest -q
 ## 🗺 Yol Haritası
 - [x] LLM bağlantısı (`llm_chain.py`)
 - [x] Streamlit chat arayüzü (`app.py`)
-- [ ] Türkçe embedding modeli ile karşılaştırma
+- [ ] Türkçe embedding modeli ile karşılaştırma (altyapı hazır: `--embedding-model`; gerçek test setinde sonuç bekleniyor)
 - [ ] Kod çalıştırma sandbox'ı entegrasyonu (öğrenci kodunu test edebilsin)
 - [ ] Öğrenci ilerleme takibi / zayıf konu tespiti
 

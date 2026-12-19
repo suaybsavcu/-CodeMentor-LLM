@@ -23,6 +23,7 @@ import json
 import statistics
 from typing import Any, Optional
 
+from embeddings import resolve_embed_model
 from retriever import DEFAULT_TOP_K, Retriever, format_source
 
 
@@ -103,10 +104,16 @@ def main() -> None:
     parser.add_argument("--testset", required=True, help="Soru / beklenen kaynak JSON dosyası")
     parser.add_argument("--top-k", type=int, default=3)
     parser.add_argument("--db-path", default="chroma_db")
+    parser.add_argument("--embedding-model", default=None,
+                        help="ingest.py'de kullanılan model (modelleri karşılaştırmak için)")
     parser.add_argument("--output-json", default=None, help="Sonuçları JSON olarak kaydet")
     args = parser.parse_args()
 
-    result = evaluate(Retriever(args.db_path), load_testset(args.testset), args.top_k)
+    model_name = resolve_embed_model(args.embedding_model)
+    retriever = Retriever(args.db_path, embedding_model=model_name)
+    result = evaluate(retriever, load_testset(args.testset), args.top_k)
+    result["embedding_model"] = model_name
+    print(f"embedding modeli: {model_name}")
     for r in result["per_question"]:
         mark = f"#{r['rank']}" if r["rank"] else "YOK"
         expected = format_source({"source": r["expected_source"], "page": r["expected_page"]})

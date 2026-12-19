@@ -3,9 +3,10 @@ import argparse
 from pathlib import Path
 from typing import Any, Optional
 
+from embeddings import open_collection
+
 CHUNK_SIZE = 500       # karakter
 CHUNK_OVERLAP = 50
-COLLECTION_NAME = "course_materials"
 SUPPORTED_SUFFIXES = (".pdf", ".md", ".txt", ".py")
 
 
@@ -100,21 +101,16 @@ def build_records(
     return ids, docs, metas
 
 
-def _open_collection(db_path: str):
-    import chromadb
-    from chromadb.utils import embedding_functions
-
-    client = chromadb.PersistentClient(path=db_path)
-    embed_fn = embedding_functions.SentenceTransformerEmbeddingFunction(
-        model_name="all-MiniLM-L6-v2"
-    )
-    return client.get_or_create_collection(name=COLLECTION_NAME, embedding_function=embed_fn)
-
-
-def ingest(source_dir: str, db_path: str = "chroma_db", collection=None) -> int:
+def ingest(
+    source_dir: str,
+    db_path: str = "chroma_db",
+    collection=None,
+    embedding_model: Optional[str] = None,
+) -> int:
     """Klasördeki desteklenen dosyaları parçalayıp ChromaDB'ye yükler.
 
-    `collection` verilirse onu kullanır (testler için); yoksa ChromaDB'ye bağlanır.
+    `collection` verilirse onu kullanır (testler için); yoksa ChromaDB'ye
+    `embedding_model` ile bağlanır (bkz. embeddings.py).
 
     Returns:
         Yüklenen toplam parça sayısı.
@@ -124,7 +120,7 @@ def ingest(source_dir: str, db_path: str = "chroma_db", collection=None) -> int:
         raise FileNotFoundError(f"Kaynak klasör bulunamadı: {source}")
 
     if collection is None:
-        collection = _open_collection(db_path)
+        collection = open_collection(db_path, embedding_model)
 
     total_chunks = 0
     files = sorted(
@@ -159,5 +155,8 @@ if __name__ == "__main__":
     parser = argparse.ArgumentParser()
     parser.add_argument("--source", type=str, required=True, help="Ders materyallerinin bulunduğu klasör")
     parser.add_argument("--db-path", type=str, default="chroma_db")
+    parser.add_argument("--embedding-model", default=None,
+                        help="sentence-transformers modeli (varsayılan: $CODEMENTOR_EMBED_MODEL "
+                             "ya da all-MiniLM-L6-v2)")
     args = parser.parse_args()
-    ingest(args.source, args.db_path)
+    ingest(args.source, args.db_path, embedding_model=args.embedding_model)
