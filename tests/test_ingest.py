@@ -92,3 +92,46 @@ def test_reingest_removes_stale_chunks_when_file_shrinks(tmp_path: Path):
     f.write_text("kısa", encoding="utf-8")
     assert ingest(str(tmp_path), collection=col) == 1
     assert list(col.rows) == ["notlar.txt::0"]
+
+
+def test_build_records_respects_custom_chunk_size(tmp_path: Path):
+    pdf = tmp_path / "ders4.pdf"
+    _, docs, metas = build_records([(1, "a" * 250)], pdf, tmp_path, chunk_size=100, overlap=10)
+    assert [len(d) for d in docs] == [100, 100, 70]
+    assert [m["chunk_index"] for m in metas] == [0, 1, 2]
+
+
+def test_ingest_uses_chunk_params(tmp_path: Path):
+    (tmp_path / "notlar.txt").write_text("x" * 1200, encoding="utf-8")
+    col = FakeCollection()
+    assert ingest(str(tmp_path), collection=col, chunk_size=300, chunk_overlap=0) == 4
+
+
+def test_ingest_rejects_invalid_chunk_params_before_touching_db(tmp_path: Path):
+    (tmp_path / "notlar.txt").write_text("x" * 1200, encoding="utf-8")
+    col = FakeCollection()
+    with pytest.raises(ValueError):
+        ingest(str(tmp_path), collection=col, chunk_size=100, chunk_overlap=100)
+    assert col.rows == {}
+
+
+@pytest.mark.parametrize("extra", [["--chunk-size", "0"], ["--chunk-size", "100", "--chunk-overlap", "100"]])
+def test_cli_rejects_invalid_chunk_params(tmp_path: Path, monkeypatch, extra):
+    import ingest as ingest_module
+
+    monkeypatch.setattr(ingest_module, "ingest", lambda *a, **k: pytest.fail("ingest çağrılmamalı"))
+    monkeypatch.setattr("sys.argv", ["ingest.py", "--source", str(tmp_path), *extra])
+    with pytest.raises(SystemExit) as exc:
+        ingest_module.main()
+    assert exc.value.code == 2
+
+
+def test_cli_passes_chunk_params(tmp_path: Path, monkeypatch):
+    import ingest as ingest_module
+
+    calls = {}
+    monkeypatch.setattr(ingest_module, "ingest", lambda *a, **k: calls.update(k))
+    monkeypatch.setattr("sys.argv", ["ingest.py", "--source", str(tmp_path),
+                                     "--chunk-size", "300", "--chunk-overlap", "30"])
+    ingest_module.main()
+    assert calls["chunk_size"] == 300 and calls["chunk_overlap"] == 30

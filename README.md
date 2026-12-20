@@ -61,6 +61,10 @@ python eval_retrieval.py --testset data/retrieval_testset.json --top-k 3
 python ingest.py --source data/course_materials/ --db-path chroma_e5 --embedding-model intfloat/multilingual-e5-small
 python eval_retrieval.py --testset data/retrieval_testset.json --db-path chroma_e5 --embedding-model intfloat/multilingual-e5-small --output-json e5.json
 
+# Parça boyutunu değiştirip retrieval'a etkisini ölç (varsayılan: 500 karakter, 50 örtüşme)
+python ingest.py --source data/course_materials/ --db-path chroma_c300 --chunk-size 300 --chunk-overlap 30
+python eval_retrieval.py --testset data/retrieval_testset.json --db-path chroma_c300 --output-json c300.json
+
 # Kaynak gösteren cevap (anahtar sadece ortam değişkeninden okunur)
 export ANTHROPIC_API_KEY=...
 python llm_chain.py "Python'da liste comprehension nedir?" --top-k 4 --max-distance 1.0
@@ -76,6 +80,8 @@ pip install pytest
 pytest -q
 ```
 
+> `ingest.py` parçaları `--chunk-size` karakter uzunluğunda, `--chunk-overlap` karakter örtüşmeyle üretir; geçersiz değerler (ör. örtüşme ≥ parça boyutu) veritabanı açılmadan reddedilir. Farklı parça boyutlarını karşılaştırmak için her ayarı ayrı bir `--db-path` klasörüne yükleyin.
+>
 > `ingest.py` tekrar çalıştırıldığında parçalar dosya yoluna göre `upsert` edilir; aynı dosya iki kez yüklenmez, değişen içerik güncellenir ve dosya kısaldıysa eski fazladan parçalar silinir.
 >
 > `llm_chain.py`, `--max-distance` verildiğinde sorudan uzak parçaları eler; hiç uygun parça kalmazsa LLM'i çağırmadan "materyallerde bulamadım" cevabı döner. Model `--model` ya da `CODEMENTOR_MODEL` ile seçilir.

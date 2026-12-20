@@ -55,10 +55,7 @@ def chunk_text(text: str, chunk_size: int = CHUNK_SIZE, overlap: int = CHUNK_OVE
         ValueError: chunk_size <= 0 ya da overlap, [0, chunk_size) aralığında değilse
             (aksi halde döngü ilerlemez ve sonsuza kadar çalışır).
     """
-    if chunk_size <= 0:
-        raise ValueError(f"chunk_size pozitif olmalı, verilen: {chunk_size}")
-    if not 0 <= overlap < chunk_size:
-        raise ValueError(f"overlap 0 <= overlap < chunk_size olmalı, verilen: {overlap}")
+    validate_chunk_params(chunk_size, overlap)
 
     chunks = []
     start = 0
@@ -79,8 +76,23 @@ def make_chunk_id(path: Path, source_root: Path, chunk_index: int) -> str:
     return f"{rel}::{chunk_index}"
 
 
+def validate_chunk_params(chunk_size: int, overlap: int) -> None:
+    """chunk_size > 0 ve 0 <= overlap < chunk_size değilse ValueError fırlatır.
+
+    Aksi halde `chunk_text` döngüsü ilerlemez ve sonsuza kadar çalışır.
+    """
+    if chunk_size <= 0:
+        raise ValueError(f"chunk_size pozitif olmalı, verilen: {chunk_size}")
+    if not 0 <= overlap < chunk_size:
+        raise ValueError(f"overlap 0 <= overlap < chunk_size olmalı, verilen: {overlap}")
+
+
 def build_records(
-    pages: list[tuple[Optional[int], str]], path: Path, source_root: Path
+    pages: list[tuple[Optional[int], str]],
+    path: Path,
+    source_root: Path,
+    chunk_size: int = CHUNK_SIZE,
+    overlap: int = CHUNK_OVERLAP,
 ) -> tuple[list[str], list[str], list[dict[str, Any]]]:
     """Sayfaları parçalayıp ChromaDB'ye yazılacak (ids, documents, metadatas) üretir.
 
@@ -91,7 +103,7 @@ def build_records(
     rel = path.relative_to(source_root).as_posix()
     ids, docs, metas = [], [], []
     for page_no, text in pages:
-        for chunk in chunk_text(text):
+        for chunk in chunk_text(text, chunk_size, overlap):
             meta: dict[str, Any] = {"source": path.name, "path": rel, "chunk_index": len(ids)}
             if page_no is not None:
                 meta["page"] = page_no
@@ -106,15 +118,20 @@ def ingest(
     db_path: str = "chroma_db",
     collection=None,
     embedding_model: Optional[str] = None,
+    chunk_size: int = CHUNK_SIZE,
+    chunk_overlap: int = CHUNK_OVERLAP,
 ) -> int:
     """Klasördeki desteklenen dosyaları parçalayıp ChromaDB'ye yükler.
 
     `collection` verilirse onu kullanır (testler için); yoksa ChromaDB'ye
-    `embedding_model` ile bağlanır (bkz. embeddings.py).
+    `embedding_model` ile bağlanır (bkz. embeddings.py). `chunk_size` ve
+    `chunk_overlap` (karakter) parçalama ayarlarıdır; geçersizse veritabanı
+    açılmadan ValueError fırlatılır.
 
     Returns:
         Yüklenen toplam parça sayısı.
     """
+    validate_chunk_params(chunk_size, chunk_overlap)
     source = Path(source_dir)
     if not source.is_dir():
         raise FileNotFoundError(f"Kaynak klasör bulunamadı: {source}")
@@ -135,7 +152,7 @@ def ingest(
             print(f"  Atlandı ({f.name}): {e}")
             continue
 
-        ids, docs, metas = build_records(pages, f, source)
+        ids, docs, metas = build_records(pages, f, source, chunk_size, chunk_overlap)
         if not ids:
             print(f"  Atlandı ({f.name}): metin çıkarılamadı")
             continue
@@ -151,12 +168,25 @@ def ingest(
     return total_chunks
 
 
-if __name__ == "__main__":
-    parser = argparse.ArgumentParser()
+def main() -> None:
+    parser = argparse.ArgumentParser(description="Ders materyallerini parçalayıp ChromaDB'ye yükler.")
     parser.add_argument("--source", type=str, required=True, help="Ders materyallerinin bulunduğu klasör")
     parser.add_argument("--db-path", type=str, default="chroma_db")
     parser.add_argument("--embedding-model", default=None,
                         help="sentence-transformers modeli (varsayılan: $CODEMENTOR_EMBED_MODEL "
                              "ya da all-MiniLM-L6-v2)")
+    parser.add_argument("--chunk-size", type=int, default=CHUNK_SIZE,
+                        help=f"Parça uzunluğu, karakter (varsayılan: {CHUNK_SIZE})")
+    parser.add_argument("--chunk-overlap", type=int, default=CHUNK_OVERLAP,
+                        help=f"Ardışık parçaların örtüşmesi, karakter (varsayılan: {CHUNK_OVERLAP})")
     args = parser.parse_args()
-    ingest(args.source, args.db_path, embedding_model=args.embedding_model)
+    try:
+        validate_chunk_params(args.chunk_size, args.chunk_overlap)
+    except ValueError as e:
+        parser.error(str(e))
+    ingest(args.source, args.db_path, embedding_model=args.embedding_model,
+           chunk_size=args.chunk_size, chunk_overlap=args.chunk_overlap)
+
+
+if __name__ == "__main__":
+    main()
