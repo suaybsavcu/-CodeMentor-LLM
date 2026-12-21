@@ -46,10 +46,26 @@ def load_pages(path: Path) -> list[tuple[Optional[int], str]]:
     return [(None, read_text_like(path))]
 
 
+def _find_break(text: str, lo: int, hi: int) -> int:
+    """`text[lo:hi]` içinde parçayı bitirmek için en iyi konumu döndürür (yoksa `hi`).
+
+    Öncelik: son boş satır (paragraf / kod bloğu sonu), son satır sonu, son boşluk.
+    Dönen konum ayırıcının hemen sonrasıdır, böylece ayırıcı önceki parçada kalır.
+    """
+    for sep in ("\n\n", "\n", " ", "\t"):
+        idx = text.rfind(sep, lo, hi)
+        if idx != -1:
+            return idx + len(sep)
+    return hi
+
+
 def chunk_text(text: str, chunk_size: int = CHUNK_SIZE, overlap: int = CHUNK_OVERLAP) -> list[str]:
     """Metni `overlap` karakter örtüşen, en fazla `chunk_size` uzunluğunda parçalara böler.
 
-    Boş/sadece boşluk içeren parçalar atılır.
+    Parça sonu, mümkünse parçanın ikinci yarısındaki son paragraf / satır sonuna,
+    yoksa son boşluğa çekilir; böylece kelimeler ve kod satırları ortadan
+    bölünmez (ör. `for x in lis` | `te:`). Uygun ayırıcı yoksa (çok uzun satır)
+    tam `chunk_size` karakterde kesilir. Boş/sadece boşluk içeren parçalar atılır.
 
     Raises:
         ValueError: chunk_size <= 0 ya da overlap, [0, chunk_size) aralığında değilse
@@ -61,7 +77,15 @@ def chunk_text(text: str, chunk_size: int = CHUNK_SIZE, overlap: int = CHUNK_OVE
     start = 0
     while start < len(text):
         end = start + chunk_size
+        if end < len(text):
+            # Ayırıcı yalnızca parçanın ikinci yarısında aranır (parçalar çok küçülmesin) ve
+            # `end - overlap > start` korunur (döngü her adımda ilerlesin).
+            lo = start + max(chunk_size // 2, overlap + 1)
+            if lo < end:
+                end = _find_break(text, lo, end)
         chunks.append(text[start:end])
+        if end >= len(text):
+            break
         start = end - overlap
     return [c.strip() for c in chunks if c.strip()]
 

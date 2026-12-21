@@ -80,7 +80,7 @@ pip install pytest
 pytest -q
 ```
 
-> `ingest.py` parçaları `--chunk-size` karakter uzunluğunda, `--chunk-overlap` karakter örtüşmeyle üretir; geçersiz değerler (ör. örtüşme ≥ parça boyutu) veritabanı açılmadan reddedilir. Farklı parça boyutlarını karşılaştırmak için her ayarı ayrı bir `--db-path` klasörüne yükleyin.
+> `ingest.py` parçaları en fazla `--chunk-size` karakter uzunluğunda, `--chunk-overlap` karakter örtüşmeyle üretir; parça sonu mümkünse parçanın ikinci yarısındaki son paragraf / satır sonuna, yoksa son boşluğa çekilir, böylece kelimeler ve kod satırları ortadan bölünmez (uygun ayırıcı yoksa tam sınırda kesilir); geçersiz değerler (ör. örtüşme ≥ parça boyutu) veritabanı açılmadan reddedilir. Farklı parça boyutlarını karşılaştırmak için her ayarı ayrı bir `--db-path` klasörüne yükleyin.
 >
 > `ingest.py` tekrar çalıştırıldığında parçalar dosya yoluna göre `upsert` edilir; aynı dosya iki kez yüklenmez, değişen içerik güncellenir ve dosya kısaldıysa eski fazladan parçalar silinir.
 >

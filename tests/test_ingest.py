@@ -135,3 +135,40 @@ def test_cli_passes_chunk_params(tmp_path: Path, monkeypatch):
                                      "--chunk-size", "300", "--chunk-overlap", "30"])
     ingest_module.main()
     assert calls["chunk_size"] == 300 and calls["chunk_overlap"] == 30
+
+
+def test_chunk_text_does_not_split_words():
+    words = [f"kelime{i}" for i in range(300)]
+    text = " ".join(words)
+    chunks = chunk_text(text, chunk_size=100, overlap=0)
+    assert all(len(c) <= 100 for c in chunks)
+    # örtüşme yokken her parça yalnızca tam kelimelerden oluşmalı ve hepsi sırayla geri gelmeli
+    assert " ".join(chunks).split() == words
+
+
+def test_chunk_text_prefers_line_breaks_in_code():
+    code = "\n".join(f"total = total + values[{i}]  # adim {i}" for i in range(40))
+    chunks = chunk_text(code, chunk_size=200, overlap=0)
+    lines = code.split("\n")
+    for c in chunks:
+        assert len(c) <= 200
+        assert all(line in lines for line in c.split("\n"))  # hiçbir satır ortadan bölünmemiş
+
+
+def test_chunk_text_keeps_overlap_after_soft_break():
+    text = " ".join(f"w{i:03d}" for i in range(200))  # 4 karakterlik kelimeler
+    chunks = chunk_text(text, chunk_size=120, overlap=20)
+    for prev, nxt in zip(chunks, chunks[1:]):
+        # sonraki parça, önceki parçanın son tam kelimesini yeniden içerir (bağlam kopmaz)
+        assert prev.split()[-1] in nxt.split()
+    words = text.split()
+    assert {w for c in chunks for w in c.split() if w in words} == set(words)
+
+
+def test_chunk_text_does_not_emit_tail_already_covered_by_overlap():
+    # Metin tam bir parça boyundaysa yalnızca örtüşmeden oluşan ikinci bir parça üretilmemeli.
+    assert chunk_text("a" * 500, chunk_size=500, overlap=50) == ["a" * 500]
+
+
+def test_chunk_text_hard_cuts_when_no_separator():
+    assert [len(c) for c in chunk_text("x" * 250, chunk_size=100, overlap=10)] == [100, 100, 70]
