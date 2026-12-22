@@ -37,7 +37,7 @@ LLM (Claude API veya açık kaynak Llama/Mistral) + bağlam → Cevap + kaynak r
 ├── embeddings.py    # embedding modeli seçimi + koleksiyonu açma (model uyuşmazlığı kontrolü)
 ├── ingest.py        # PDF/.md/.txt/.py dosyalarını parçalayıp ChromaDB'ye ekler
 ├── retriever.py     # soruya en yakın parçaları kaynaklarıyla getirir
-├── eval_retrieval.py # test setinde hit@k ve MRR ölçümü
+├── eval_retrieval.py # test setinde hit@k (k=1..top_k eğrisi) ve MRR ölçümü
 ├── llm_chain.py     # retrieval + LLM: [Kaynak N] atıflı cevap
 ├── app.py           # Streamlit chat arayüzü (llm_chain akışını kullanır)
 ├── tests/           # pytest birim testleri (parçalama, id üretimi, retrieval)
@@ -97,7 +97,7 @@ pytest -q
 > **CodeMentor:** *(ders notlarından alıntı yaparak)* "Ders 4'teki örneğe göre..." + kod örneği + kaynak: `ders4_listeler.pdf, sayfa 3`
 
 ## 📊 Değerlendirme
-- Retrieval doğruluğu: `eval_retrieval.py` manuel test setinde hit@k ve MRR hesaplar. Test seti biçimi: `[{"question": "...", "expected_source": "ders4_listeler.pdf", "expected_page": 3}]` (`expected_source` = yüklenen dosyanın adı; `expected_page` isteğe bağlı, verilirse PDF'te sayfa düzeyinde isabet aranır). Ayrıca isabet eden parçaların mesafe özetini (min / medyan / max) yazdırır; `llm_chain.py --max-distance` eşiğini seçerken referans olarak kullanılır
+- Retrieval doğruluğu: `eval_retrieval.py` manuel test setinde hit@k ve MRR hesaplar. Test seti biçimi: `[{"question": "...", "expected_source": "ders4_listeler.pdf", "expected_page": 3}]` (`expected_source` = yüklenen dosyanın adı; `expected_page` isteğe bağlı, verilirse PDF'te sayfa düzeyinde isabet aranır). Tek çalıştırmada k = 1..`--top-k` için hit@k eğrisini de yazdırır (JSON'da `hit_curve`); böylece `--top-k` seçimi için ayrı ayrı çalıştırmaya gerek kalmaz. Ayrıca isabet eden parçaların mesafe özetini (min / medyan / max) yazdırır; `llm_chain.py --max-distance` eşiğini seçerken referans olarak kullanılır
 - Cevapların kaynağa sadakati (faithfulness) — ilk adım: `check_citations` ile atıfsız ve geçersiz atıflı cevapların tespiti; halüsinasyon oranı ölçümü yol haritasında
 
 ## 🗺 Yol Haritası

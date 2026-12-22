@@ -3,7 +3,7 @@ import json
 
 import pytest
 
-from eval_retrieval import distance_stats, evaluate, first_hit_rank, load_testset
+from eval_retrieval import distance_stats, evaluate, first_hit_rank, hit_curve, load_testset
 from retriever import Retriever
 
 
@@ -123,3 +123,21 @@ def test_evaluate_reports_hit_distances():
     r = evaluate(Retriever(collection=KeywordCollection()), testset, top_k=3)
     assert [q["hit_distance"] for q in r["per_question"]] == pytest.approx([0.0, 0.1, None])
     assert r["hit_distance_stats"] == pytest.approx({"min": 0.0, "median": 0.05, "max": 0.1})
+
+
+def test_hit_curve_is_cumulative_over_k():
+    curve = hit_curve([1, 3, None, 2], top_k=3)
+    assert curve == {1: 0.25, 2: 0.5, 3: 0.75}
+    assert hit_curve([], top_k=2) == {1: 0.0, 2: 0.0}
+    with pytest.raises(ValueError):
+        hit_curve([1], top_k=0)
+
+
+def test_evaluate_reports_hit_curve_matching_hit_at_k():
+    testset = [
+        {"question": "liste nedir", "expected_source": "ders4.pdf"},  # rank 1
+        {"question": "döngü nasıl", "expected_source": "ders3.md"},  # rank 2
+    ]
+    result = evaluate(Retriever(collection=KeywordCollection()), testset, top_k=3)
+    assert result["hit_curve"] == {1: 0.5, 2: 1.0, 3: 1.0}
+    assert result["hit_curve"][3] == result["hit_at_k"]

@@ -54,6 +54,20 @@ def distance_stats(distances: list[float]) -> Optional[dict[str, float]]:
     return {"min": min(distances), "median": statistics.median(distances), "max": max(distances)}
 
 
+def hit_curve(ranks: list[Optional[int]], top_k: int) -> dict[int, float]:
+    """Tek retrieval çalıştırmasından k = 1..top_k için hit@k oranları.
+
+    İlk isabet sırası r olan bir soru, k >= r olan her k için isabettir. Böylece
+    `--top-k` değerini seçmek için ayrı ayrı çalıştırmaya gerek kalmaz.
+    """
+    if top_k <= 0:
+        raise ValueError(f"top_k pozitif olmalı, verilen: {top_k}")
+    n = len(ranks)
+    if n == 0:
+        return {k: 0.0 for k in range(1, top_k + 1)}
+    return {k: sum(r is not None and r <= k for r in ranks) / n for k in range(1, top_k + 1)}
+
+
 def load_testset(path: str) -> list[dict[str, Any]]:
     """Test setini okur; her örnekte `question` ile `expected_source` olduğunu ve
     `expected_page` varsa pozitif bir tam sayı olduğunu doğrular."""
@@ -76,6 +90,7 @@ def evaluate(retriever: Retriever, testset: list[dict[str, Any]], top_k: int = D
     hit@k: beklenen kaynak (ve varsa `expected_page`) ilk k parçada en az bir kez geçiyorsa 1.
     MRR@k: 1 / (ilk isabet sırası), isabet yoksa 0; sorular üzerinden ortalama.
     hit_distance_stats: ilk isabet eden parçaların mesafe özeti (bkz. `distance_stats`).
+    hit_curve: k = 1..top_k için hit@k (bkz. `hit_curve`).
     """
     rows = []
     for item in testset:
@@ -96,7 +111,8 @@ def evaluate(retriever: Retriever, testset: list[dict[str, Any]], top_k: int = D
     mrr = sum(1.0 / r["rank"] for r in rows if r["rank"] is not None) / n if n else 0.0
     hit_distances = [r["hit_distance"] for r in rows if r["hit_distance"] is not None]
     return {"top_k": top_k, "n": n, "hit_at_k": hits / n if n else 0.0, "mrr": mrr,
-            "hit_distance_stats": distance_stats(hit_distances), "per_question": rows}
+            "hit_distance_stats": distance_stats(hit_distances),
+            "hit_curve": hit_curve([r["rank"] for r in rows], top_k), "per_question": rows}
 
 
 def main() -> None:
@@ -119,6 +135,8 @@ def main() -> None:
         expected = format_source({"source": r["expected_source"], "page": r["expected_page"]})
         print(f"[{mark:>3}] {r['question']}  (beklenen: {expected})")
     print(f"\nn={result['n']}  hit@{args.top_k}={result['hit_at_k']:.3f}  MRR@{args.top_k}={result['mrr']:.3f}")
+    curve = "  ".join(f"@{k}={v:.3f}" for k, v in result["hit_curve"].items())
+    print(f"hit@k eğrisi: {curve}")
     stats = result["hit_distance_stats"]
     if stats:
         print(f"isabet mesafeleri: min={stats['min']:.3f}  medyan={stats['median']:.3f}  max={stats['max']:.3f}"
