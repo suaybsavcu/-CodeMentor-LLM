@@ -38,6 +38,7 @@ LLM (Claude API veya açık kaynak Llama/Mistral) + bağlam → Cevap + kaynak r
 ├── ingest.py        # PDF/.md/.txt/.py dosyalarını parçalayıp ChromaDB'ye ekler
 ├── retriever.py     # soruya en yakın parçaları kaynaklarıyla getirir
 ├── eval_retrieval.py # test setinde hit@k (k=1..top_k eğrisi) ve MRR ölçümü
+├── compare_retrieval.py # birden fazla eval JSON'unu MRR'ye göre sıralı tabloda karşılaştırır
 ├── llm_chain.py     # retrieval + LLM: [Kaynak N] atıflı cevap
 ├── app.py           # Streamlit chat arayüzü (llm_chain akışını kullanır)
 ├── tests/           # pytest birim testleri (parçalama, id üretimi, retrieval)
@@ -64,6 +65,10 @@ python eval_retrieval.py --testset data/retrieval_testset.json --db-path chroma_
 # Parça boyutunu değiştirip retrieval'a etkisini ölç (varsayılan: 500 karakter, 50 örtüşme)
 python ingest.py --source data/course_materials/ --db-path chroma_c300 --chunk-size 300 --chunk-overlap 30
 python eval_retrieval.py --testset data/retrieval_testset.json --db-path chroma_c300 --output-json c300.json
+
+# Varsayılan ayarı da kaydedip tüm çalıştırmaları tek tabloda karşılaştır (MRR'ye göre sıralı)
+python eval_retrieval.py --testset data/retrieval_testset.json --output-json minilm.json
+python compare_retrieval.py minilm.json e5.json c300.json
 
 # Kaynak gösteren cevap (anahtar sadece ortam değişkeninden okunur)
 export ANTHROPIC_API_KEY=...
@@ -97,7 +102,7 @@ pytest -q
 > **CodeMentor:** *(ders notlarından alıntı yaparak)* "Ders 4'teki örneğe göre..." + kod örneği + kaynak: `ders4_listeler.pdf, sayfa 3`
 
 ## 📊 Değerlendirme
-- Retrieval doğruluğu: `eval_retrieval.py` manuel test setinde hit@k ve MRR hesaplar. Test seti biçimi: `[{"question": "...", "expected_source": "ders4_listeler.pdf", "expected_page": 3}]` (`expected_source` = yüklenen dosyanın adı; `expected_page` isteğe bağlı, verilirse PDF'te sayfa düzeyinde isabet aranır). Tek çalıştırmada k = 1..`--top-k` için hit@k eğrisini de yazdırır (JSON'da `hit_curve`); böylece `--top-k` seçimi için ayrı ayrı çalıştırmaya gerek kalmaz. Ayrıca isabet eden parçaların mesafe özetini (min / medyan / max) yazdırır; `llm_chain.py --max-distance` eşiğini seçerken referans olarak kullanılır
+- Retrieval doğruluğu: `eval_retrieval.py` manuel test setinde hit@k ve MRR hesaplar. Test seti biçimi: `[{"question": "...", "expected_source": "ders4_listeler.pdf", "expected_page": 3}]` (`expected_source` = yüklenen dosyanın adı; `expected_page` isteğe bağlı, verilirse PDF'te sayfa düzeyinde isabet aranır). Tek çalıştırmada k = 1..`--top-k` için hit@k eğrisini de yazdırır (JSON'da `hit_curve`); böylece `--top-k` seçimi için ayrı ayrı çalıştırmaya gerek kalmaz. Ayrıca isabet eden parçaların mesafe özetini (min / medyan / max) yazdırır; `llm_chain.py --max-distance` eşiğini seçerken referans olarak kullanılır. `compare_retrieval.py` birden fazla `--output-json` dosyasını (model, n, MRR, hit@1..k) tek tabloda gösterir; dosyalar farklı soru sayılarıyla üretildiyse uyarır
 - Cevapların kaynağa sadakati (faithfulness) — ilk adım: `check_citations` ile atıfsız ve geçersiz atıflı cevapların tespiti; halüsinasyon oranı ölçümü yol haritasında
 
 ## 🗺 Yol Haritası
