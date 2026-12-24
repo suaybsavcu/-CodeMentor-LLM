@@ -3,7 +3,8 @@ import json
 
 import pytest
 
-from eval_retrieval import distance_stats, evaluate, first_hit_rank, hit_curve, load_testset
+from eval_retrieval import (distance_stats, evaluate, first_hit_rank, hit_curve, load_testset,
+                            per_source_breakdown)
 from retriever import Retriever
 
 
@@ -141,3 +142,28 @@ def test_evaluate_reports_hit_curve_matching_hit_at_k():
     result = evaluate(Retriever(collection=KeywordCollection()), testset, top_k=3)
     assert result["hit_curve"] == {1: 0.5, 2: 1.0, 3: 1.0}
     assert result["hit_curve"][3] == result["hit_at_k"]
+
+
+def test_per_source_breakdown_sorted_weakest_first():
+    rows = [
+        {"expected_source": "a.pdf", "rank": 1},
+        {"expected_source": "a.pdf", "rank": None},
+        {"expected_source": "b.md", "rank": 2},
+        {"expected_source": "c.txt", "rank": None},
+    ]
+    out = per_source_breakdown(rows)
+    assert list(out) == ["c.txt", "a.pdf", "b.md"]
+    assert out["a.pdf"] == {"n": 2, "hits": 1, "hit_at_k": 0.5, "mrr": 0.5}
+    assert out["b.md"]["mrr"] == pytest.approx(0.5)
+    assert per_source_breakdown([]) == {}
+
+
+def test_evaluate_reports_per_source():
+    testset = [
+        {"question": "liste nedir", "expected_source": "ders4.pdf"},    # rank 1
+        {"question": "döngü nedir", "expected_source": "ders3.md"},     # rank 2
+        {"question": "sınıf nedir", "expected_source": "ders3.md"},     # rank 2
+    ]
+    r = evaluate(Retriever(collection=KeywordCollection()), testset, top_k=3)
+    assert r["per_source"]["ders3.md"] == {"n": 2, "hits": 2, "hit_at_k": 1.0, "mrr": 0.5}
+    assert list(r["per_source"]) == ["ders3.md", "ders4.pdf"]

@@ -68,6 +68,25 @@ def hit_curve(ranks: list[Optional[int]], top_k: int) -> dict[int, float]:
     return {k: sum(r is not None and r <= k for r in ranks) / n for k in range(1, top_k + 1)}
 
 
+def per_source_breakdown(rows: list[dict[str, Any]]) -> dict[str, dict[str, Any]]:
+    """Beklenen kaynağa göre gruplanmış hit@k ve MRR (hata analizi için).
+
+    Hangi dokümanın retrieval'da zayıf kaldığını gösterir: örneğin bir PDF'in
+    hit oranı düşükse parçalama ya da metin çıkarma sorunlu olabilir.
+    Dönüş: {kaynak: {"n", "hits", "hit_at_k", "mrr"}}, hit_at_k'ya göre artan sırada.
+    """
+    groups: dict[str, list[Optional[int]]] = {}
+    for r in rows:
+        groups.setdefault(r["expected_source"], []).append(r["rank"])
+    out = {}
+    for source, ranks in groups.items():
+        n = len(ranks)
+        hits = sum(rank is not None for rank in ranks)
+        out[source] = {"n": n, "hits": hits, "hit_at_k": hits / n,
+                       "mrr": sum(1.0 / rank for rank in ranks if rank is not None) / n}
+    return dict(sorted(out.items(), key=lambda kv: (kv[1]["hit_at_k"], kv[1]["mrr"], kv[0])))
+
+
 def load_testset(path: str) -> list[dict[str, Any]]:
     """Test setini okur; her örnekte `question` ile `expected_source` olduğunu ve
     `expected_page` varsa pozitif bir tam sayı olduğunu doğrular."""
@@ -91,6 +110,7 @@ def evaluate(retriever: Retriever, testset: list[dict[str, Any]], top_k: int = D
     MRR@k: 1 / (ilk isabet sırası), isabet yoksa 0; sorular üzerinden ortalama.
     hit_distance_stats: ilk isabet eden parçaların mesafe özeti (bkz. `distance_stats`).
     hit_curve: k = 1..top_k için hit@k (bkz. `hit_curve`).
+    per_source: beklenen kaynağa göre hit@k ve MRR (bkz. `per_source_breakdown`).
     """
     rows = []
     for item in testset:
@@ -112,7 +132,8 @@ def evaluate(retriever: Retriever, testset: list[dict[str, Any]], top_k: int = D
     hit_distances = [r["hit_distance"] for r in rows if r["hit_distance"] is not None]
     return {"top_k": top_k, "n": n, "hit_at_k": hits / n if n else 0.0, "mrr": mrr,
             "hit_distance_stats": distance_stats(hit_distances),
-            "hit_curve": hit_curve([r["rank"] for r in rows], top_k), "per_question": rows}
+            "hit_curve": hit_curve([r["rank"] for r in rows], top_k),
+            "per_source": per_source_breakdown(rows), "per_question": rows}
 
 
 def main() -> None:
@@ -124,6 +145,8 @@ def main() -> None:
                         help="ingest.py'de kullanılan model (modelleri karşılaştırmak için)")
     parser.add_argument("--output-json", default=None, help="Sonuçları JSON olarak kaydet")
     args = parser.parse_args()
+    if args.top_k <= 0:
+        parser.error(f"--top-k pozitif olmalı, verilen: {args.top_k}")
 
     model_name = resolve_embed_model(args.embedding_model)
     retriever = Retriever(args.db_path, embedding_model=model_name)
@@ -137,6 +160,9 @@ def main() -> None:
     print(f"\nn={result['n']}  hit@{args.top_k}={result['hit_at_k']:.3f}  MRR@{args.top_k}={result['mrr']:.3f}")
     curve = "  ".join(f"@{k}={v:.3f}" for k, v in result["hit_curve"].items())
     print(f"hit@k eğrisi: {curve}")
+    print("\nkaynak bazında (en zayıftan güçlüye):")
+    for source, s in result["per_source"].items():
+        print(f"  {source}: {s['hits']}/{s['n']}  hit@{args.top_k}={s['hit_at_k']:.3f}  MRR={s['mrr']:.3f}")
     stats = result["hit_distance_stats"]
     if stats:
         print(f"isabet mesafeleri: min={stats['min']:.3f}  medyan={stats['median']:.3f}  max={stats['max']:.3f}"
