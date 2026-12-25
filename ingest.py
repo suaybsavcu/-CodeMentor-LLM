@@ -7,6 +7,7 @@ from embeddings import open_collection
 
 CHUNK_SIZE = 500       # karakter
 CHUNK_OVERLAP = 50
+UPSERT_BATCH = 1000    # ChromaDB tek çağrıda sınırlı sayıda (yaklaşık 5400) kayıt kabul eder
 SUPPORTED_SUFFIXES = (".pdf", ".md", ".txt", ".py")
 
 
@@ -205,7 +206,9 @@ def ingest(
             print(f"  Atlandı ({f.name}): metin çıkarılamadı")
             continue
 
-        collection.upsert(ids=ids, documents=docs, metadatas=metas)
+        for i in range(0, len(ids), UPSERT_BATCH):
+            part = slice(i, i + UPSERT_BATCH)
+            collection.upsert(ids=ids[part], documents=docs[part], metadatas=metas[part])
         total_chunks += len(ids)
 
         print(f"  Eklendi: {f.name} ({len(ids)} parça)")
