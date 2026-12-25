@@ -28,7 +28,8 @@ SYSTEM_PROMPT = (
 )
 
 
-CITATION_RE = re.compile(r"\[Kaynak\s+(\d+)(?::[^\]]*)?\]")
+# [Kaynak 1], [Kaynak 1: ders.pdf, sayfa 3], [Kaynak 1, 2], [Kaynak 1 ve Kaynak 2]
+CITATION_RE = re.compile(r"\[Kaynak\s+(\d+(?:\s*(?:,|ve)\s*(?:Kaynak\s+)?\d+)*)(?::[^\]]*)?\]")
 
 
 class LLM(Protocol):
@@ -52,7 +53,7 @@ def check_citations(text: str, n_chunks: int) -> tuple[list[int], list[int]]:
     Geçersiz atıf (ör. 3 parça varken [Kaynak 7]) modelin kaynak uydurduğunun işaretidir;
     hiç atıf olmaması da sadakat açısından kötü bir işarettir.
     """
-    numbers = sorted({int(n) for n in CITATION_RE.findall(text)})
+    numbers = sorted({int(n) for group in CITATION_RE.findall(text) for n in re.findall(r"\d+", group)})
     valid = [n for n in numbers if 1 <= n <= n_chunks]
     invalid = [n for n in numbers if not 1 <= n <= n_chunks]
     return valid, invalid

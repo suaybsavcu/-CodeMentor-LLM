@@ -110,3 +110,11 @@ def test_format_answer_plain_and_markdown():
     md = format_answer(ans, markdown=True)
     assert "**Kaynaklar:**\n- ders4.pdf, sayfa 3" in md
     assert "Uyarı" not in md and "⚠️" not in md
+
+
+def test_grouped_citations_are_counted():
+    from llm_chain import check_citations
+
+    assert check_citations("A [Kaynak 1, 2]. B [Kaynak 3 ve Kaynak 7].", 4) == ([1, 2, 3], [7])
+    # Etiketteki sayfa numarası atıf sayılmaz.
+    assert check_citations("A [Kaynak 1: ders4.pdf, sayfa 3].", 4) == ([1], [])
