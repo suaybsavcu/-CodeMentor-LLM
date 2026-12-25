@@ -199,12 +199,12 @@ def ingest(
             continue
 
         ids, docs, metas = build_records(pages, f, source, chunk_size, chunk_overlap)
+        # Dosya kısaldıysa ya da boşaldıysa eski parçalar kalmasın: önce bu dosyanın parçalarını sil.
+        collection.delete(where={"path": f.relative_to(source).as_posix()})
         if not ids:
             print(f"  Atlandı ({f.name}): metin çıkarılamadı")
             continue
 
-        # Dosya kısaldıysa eski fazladan parçalar kalmasın: önce bu dosyanın parçalarını sil.
-        collection.delete(where={"path": metas[0]["path"]})
         collection.upsert(ids=ids, documents=docs, metadatas=metas)
         total_chunks += len(ids)
 
