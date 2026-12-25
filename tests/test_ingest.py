@@ -75,8 +75,14 @@ class FakeCollection:
     def __init__(self):
         self.rows = {}
 
-    def delete(self, where):
-        self.rows = {k: v for k, v in self.rows.items() if v[1].get("path") != where["path"]}
+    def delete(self, where=None, ids=None):
+        if ids is not None:
+            self.rows = {k: v for k, v in self.rows.items() if k not in ids}
+        else:
+            self.rows = {k: v for k, v in self.rows.items() if v[1].get("path") != where["path"]}
+
+    def get(self, include):
+        return {"ids": list(self.rows), "metadatas": [m for _, m in self.rows.values()]}
 
     def upsert(self, ids, documents, metadatas):
         for i, d, m in zip(ids, documents, metadatas):
@@ -135,6 +141,35 @@ def test_cli_passes_chunk_params(tmp_path: Path, monkeypatch):
                                      "--chunk-size", "300", "--chunk-overlap", "30"])
     ingest_module.main()
     assert calls["chunk_size"] == 300 and calls["chunk_overlap"] == 30
+    assert calls["prune"] is False
+
+
+def test_prune_removes_chunks_of_deleted_files(tmp_path: Path):
+    (tmp_path / "alt").mkdir()
+    keep = tmp_path / "alt" / "kalan.md"
+    gone = tmp_path / "silinecek.txt"
+    keep.write_text("kalan içerik", encoding="utf-8")
+    gone.write_text("x" * 1200, encoding="utf-8")
+    col = FakeCollection()
+    ingest(str(tmp_path), collection=col)
+    col.rows["elle::0"] = ("path alanı yok", {"source": "elle"})
+
+    gone.unlink()
+    ingest(str(tmp_path), collection=col)
+    assert any(k.startswith("silinecek.txt::") for k in col.rows)  # varsayılan: silmez
+
+    assert ingest(str(tmp_path), collection=col, prune=True) == 1
+    assert sorted(col.rows) == ["alt/kalan.md::0", "elle::0"]
+
+
+def test_cli_passes_prune_flag(tmp_path: Path, monkeypatch):
+    import ingest as ingest_module
+
+    calls = {}
+    monkeypatch.setattr(ingest_module, "ingest", lambda *a, **k: calls.update(k))
+    monkeypatch.setattr("sys.argv", ["ingest.py", "--source", str(tmp_path), "--prune"])
+    ingest_module.main()
+    assert calls["prune"] is True
 
 
 def test_chunk_text_does_not_split_words():

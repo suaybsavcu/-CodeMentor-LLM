@@ -52,6 +52,9 @@ pip install -r requirements.txt
 # Ders materyallerini vektör veritabanına yükle
 python ingest.py --source data/course_materials/
 
+# Klasörden silinen dosyaların eski parçalarını da veritabanından kaldır
+python ingest.py --source data/course_materials/ --prune
+
 # Soruya en yakın parçaları getir (kaynaklarıyla)
 python retriever.py "Python'da liste comprehension nedir?" --top-k 4
 
@@ -87,7 +90,7 @@ pytest -q
 
 > `ingest.py` parçaları en fazla `--chunk-size` karakter uzunluğunda, `--chunk-overlap` karakter örtüşmeyle üretir; parça sonu mümkünse parçanın ikinci yarısındaki son paragraf / satır sonuna, yoksa son boşluğa çekilir, böylece kelimeler ve kod satırları ortadan bölünmez (uygun ayırıcı yoksa tam sınırda kesilir); geçersiz değerler (ör. örtüşme ≥ parça boyutu) veritabanı açılmadan reddedilir. Farklı parça boyutlarını karşılaştırmak için her ayarı ayrı bir `--db-path` klasörüne yükleyin.
 >
-> `ingest.py` tekrar çalıştırıldığında parçalar dosya yoluna göre `upsert` edilir; aynı dosya iki kez yüklenmez, değişen içerik güncellenir ve dosya kısaldıysa eski fazladan parçalar silinir.
+> `ingest.py` tekrar çalıştırıldığında parçalar dosya yoluna göre `upsert` edilir; aynı dosya iki kez yüklenmez, değişen içerik güncellenir ve dosya kısaldıysa eski fazladan parçalar silinir. Kaynak klasörden silinen dosyaların parçaları varsayılan olarak veritabanında kalır; `--prune` verilirse bunlar da kaldırılır (aynı `--db-path`'e farklı klasörler yüklüyorsanız `--prune` kullanmayın, diğer klasörlerin parçaları da silinir).
 >
 > `llm_chain.py`, `--max-distance` verildiğinde sorudan uzak parçaları eler; hiç uygun parça kalmazsa LLM'i çağırmadan "materyallerde bulamadım" cevabı döner. Model `--model` ya da `CODEMENTOR_MODEL` ile seçilir.
 >

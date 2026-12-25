@@ -137,6 +137,26 @@ def build_records(
     return ids, docs, metas
 
 
+def prune_missing(collection, keep_paths: set[str]) -> int:
+    """Kaynak klasörde artık bulunmayan dosyaların parçalarını koleksiyondan siler.
+
+    `keep_paths`, kaynak klasöre göre göreli dosya yollarıdır (metadata `path`).
+    `path` alanı olmayan parçalara dokunulmaz.
+
+    Returns:
+        Silinen parça sayısı.
+    """
+    existing = collection.get(include=["metadatas"])
+    stale = [
+        chunk_id
+        for chunk_id, meta in zip(existing["ids"], existing["metadatas"])
+        if (meta or {}).get("path") is not None and meta["path"] not in keep_paths
+    ]
+    if stale:
+        collection.delete(ids=stale)
+    return len(stale)
+
+
 def ingest(
     source_dir: str,
     db_path: str = "chroma_db",
@@ -144,13 +164,15 @@ def ingest(
     embedding_model: Optional[str] = None,
     chunk_size: int = CHUNK_SIZE,
     chunk_overlap: int = CHUNK_OVERLAP,
+    prune: bool = False,
 ) -> int:
     """Klasördeki desteklenen dosyaları parçalayıp ChromaDB'ye yükler.
 
     `collection` verilirse onu kullanır (testler için); yoksa ChromaDB'ye
     `embedding_model` ile bağlanır (bkz. embeddings.py). `chunk_size` ve
     `chunk_overlap` (karakter) parçalama ayarlarıdır; geçersizse veritabanı
-    açılmadan ValueError fırlatılır.
+    açılmadan ValueError fırlatılır. `prune=True` ise kaynak klasörden silinmiş
+    dosyaların eski parçaları da koleksiyondan kaldırılır (bkz. `prune_missing`).
 
     Returns:
         Yüklenen toplam parça sayısı.
@@ -188,6 +210,10 @@ def ingest(
 
         print(f"  Eklendi: {f.name} ({len(ids)} parça)")
 
+    if prune:
+        removed = prune_missing(collection, {f.relative_to(source).as_posix() for f in files})
+        print(f"Silinmiş dosyalara ait {removed} eski parça kaldırıldı.")
+
     print(f"Tamamlandı. Toplam {total_chunks} parça vektör veritabanına yazıldı -> {db_path}")
     return total_chunks
 
@@ -203,13 +229,15 @@ def main() -> None:
                         help=f"Parça uzunluğu, karakter (varsayılan: {CHUNK_SIZE})")
     parser.add_argument("--chunk-overlap", type=int, default=CHUNK_OVERLAP,
                         help=f"Ardışık parçaların örtüşmesi, karakter (varsayılan: {CHUNK_OVERLAP})")
+    parser.add_argument("--prune", action="store_true",
+                        help="Kaynak klasörde artık olmayan dosyaların parçalarını veritabanından sil")
     args = parser.parse_args()
     try:
         validate_chunk_params(args.chunk_size, args.chunk_overlap)
     except ValueError as e:
         parser.error(str(e))
     ingest(args.source, args.db_path, embedding_model=args.embedding_model,
-           chunk_size=args.chunk_size, chunk_overlap=args.chunk_overlap)
+           chunk_size=args.chunk_size, chunk_overlap=args.chunk_overlap, prune=args.prune)
 
 
 if __name__ == "__main__":
