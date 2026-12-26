@@ -40,6 +40,7 @@ LLM (Claude API veya açık kaynak Llama/Mistral) + bağlam → Cevap + kaynak r
 ├── eval_retrieval.py # test setinde hit@k (k=1..top_k eğrisi) ve MRR ölçümü
 ├── compare_retrieval.py # birden fazla eval JSON'unu MRR'ye göre sıralı tabloda karşılaştırır
 ├── llm_chain.py     # retrieval + LLM: [Kaynak N] atıflı cevap
+├── eval_answers.py  # test setinde cevapların atıf oranları (citation / invalid / grounded)
 ├── app.py           # Streamlit chat arayüzü (llm_chain akışını kullanır)
 ├── tests/           # pytest birim testleri (parçalama, id üretimi, retrieval)
 └── requirements.txt
@@ -77,6 +78,9 @@ python compare_retrieval.py minilm.json e5.json c300.json
 export ANTHROPIC_API_KEY=...
 python llm_chain.py "Python'da liste comprehension nedir?" --top-k 4 --max-distance 1.0
 
+# Test setindeki her soruyu cevaplatıp atıf oranlarını ölç (her soru bir API çağrısı)
+python eval_answers.py --testset data/retrieval_testset.json --top-k 4 --output-json answers.json
+
 # API çağırmadan LLM'e gidecek prompt'u görmek için
 python llm_chain.py "liste comprehension" --show-prompt
 
@@ -106,7 +110,7 @@ pytest -q
 
 ## 📊 Değerlendirme
 - Retrieval doğruluğu: `eval_retrieval.py` manuel test setinde hit@k ve MRR hesaplar. Test seti biçimi: `[{"question": "...", "expected_source": "ders4_listeler.pdf", "expected_page": 3}]` (`expected_source` = yüklenen dosyanın adı; `expected_page` isteğe bağlı, verilirse PDF'te sayfa düzeyinde isabet aranır). Tek çalıştırmada k = 1..`--top-k` için hit@k eğrisini de yazdırır (JSON'da `hit_curve`); böylece `--top-k` seçimi için ayrı ayrı çalıştırmaya gerek kalmaz. Ayrıca isabet eden parçaların mesafe özetini (min / medyan / max) yazdırır; `llm_chain.py --max-distance` eşiğini seçerken referans olarak kullanılır. Hata analizi için sonuçları beklenen kaynağa göre de gruplar (kaynak başına hit@k ve MRR, en zayıf kaynak önce; JSON'da `per_source`): düşük skorlu bir doküman, parçalama ya da metin çıkarma sorununa işaret edebilir. `compare_retrieval.py` birden fazla `--output-json` dosyasını (model, n, MRR, hit@1..k) tek tabloda gösterir; dosyalar farklı soru sayılarıyla üretildiyse uyarır
-- Cevapların kaynağa sadakati (faithfulness) — ilk adım: `check_citations` ile atıfsız ve geçersiz atıflı cevapların tespiti; halüsinasyon oranı ölçümü yol haritasında
+- Cevapların kaynağa sadakati (faithfulness) — ilk adım: `check_citations` ile atıfsız ve geçersiz atıflı cevapların tespiti. `eval_answers.py` bunu retrieval test setinde toplu ölçer: `citation_rate` (en az bir geçerli atıf), `invalid_citation_rate` (bağlamda olmayan numaraya atıf) ve `grounded_rate` (cevabın `expected_source` dosyasına atıf yapması). Bu metrikler atıfları kontrol eder, cümlelerin kaynakla anlamca örtüşmesini ölçmez; tam halüsinasyon oranı ölçümü yol haritasında
 
 ## 🗺 Yol Haritası
 - [x] LLM bağlantısı (`llm_chain.py`)

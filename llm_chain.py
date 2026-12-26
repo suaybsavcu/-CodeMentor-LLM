@@ -44,6 +44,8 @@ class Answer:
     # Cevapta geçen geçerli [Kaynak N] numaraları ve bağlamda olmayan (uydurma) numaralar.
     cited: list[int] = field(default_factory=list)
     invalid_citations: list[int] = field(default_factory=list)
+    # Geçerli atıf yapılan parçaların dosya adları (`source`), ilk görülme sırasıyla.
+    cited_sources: list[str] = field(default_factory=list)
 
 
 def check_citations(text: str, n_chunks: int) -> tuple[list[int], list[int]]:
@@ -99,7 +101,9 @@ def answer_question(
         return Answer(text=NO_CONTEXT_ANSWER, sources=[], used_llm=False)
     text = llm.complete(SYSTEM_PROMPT, build_prompt(question, chunks)).strip()
     cited, invalid = check_citations(text, len(chunks))
-    return Answer(text=text, sources=unique_sources(chunks), cited=cited, invalid_citations=invalid)
+    cited_sources = list(dict.fromkeys(chunks[n - 1]["source"] for n in cited))
+    return Answer(text=text, sources=unique_sources(chunks), cited=cited, invalid_citations=invalid,
+                  cited_sources=cited_sources)
 
 
 def answer_warnings(answer: Answer) -> list[str]:

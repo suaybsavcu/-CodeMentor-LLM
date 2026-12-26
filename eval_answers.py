@@ -1,0 +1,94 @@
+"""CodeMentor-LLM - Cevap düzeyinde atıf değerlendirmesi.
+
+`eval_retrieval.py` doğru parçanın getirilip getirilmediğini ölçer; bu betik bir
+adım ileri gidip LLM cevabının o parçaya atıf yapıp yapmadığını ölçer. Aynı test
+seti biçimini kullanır (`question`, `expected_source`).
+
+Metrikler (n = soru sayısı):
+- answered_rate: LLM'in çağrıldığı soruların oranı (bağlam bulunamayan sorular hariç).
+- citation_rate: cevaplanan sorular içinde en az bir geçerli [Kaynak N] atfı olanlar.
+- invalid_citation_rate: cevaplanan sorular içinde bağlamda olmayan numaraya atıf yapanlar
+  (modelin kaynak uydurduğunun işareti).
+- grounded_rate: tüm sorular içinde cevabın beklenen kaynağa atıf yaptığı oran.
+
+Bu metrikler atıfları kontrol eder; cümlelerin kaynakla anlamca örtüşmesini
+(tam faithfulness) ölçmez.
+
+Kullanım (ANTHROPIC_API_KEY gerekir, her soru bir API çağrısıdır):
+    python eval_answers.py --testset data/retrieval_testset.json --top-k 4 --output-json answers.json
+"""
+import argparse
+import json
+from typing import Any, Optional
+
+from eval_retrieval import load_testset
+from llm_chain import DEFAULT_MODEL, LLM, AnthropicLLM, answer_question
+from retriever import DEFAULT_TOP_K, Retriever
+
+
+def _rate(count: int, total: int) -> float:
+    return count / total if total else 0.0
+
+
+def evaluate_answers(retriever: Any, llm: LLM, testset: list[dict[str, Any]], top_k: int = DEFAULT_TOP_K,
+                     max_distance: Optional[float] = None) -> dict[str, Any]:
+    """Her soruyu cevaplatır ve atıf metriklerini (bkz. modül açıklaması) döndürür."""
+    rows = []
+    for item in testset:
+        answer = answer_question(item["question"], retriever, llm, top_k=top_k, max_distance=max_distance)
+        rows.append({
+            "question": item["question"],
+            "expected_source": item["expected_source"],
+            "answered": answer.used_llm,
+            "cited": answer.cited,
+            "invalid_citations": answer.invalid_citations,
+            "cited_sources": answer.cited_sources,
+            "grounded": item["expected_source"] in answer.cited_sources,
+        })
+    n = len(rows)
+    answered = [r for r in rows if r["answered"]]
+    return {
+        "top_k": top_k,
+        "max_distance": max_distance,
+        "n": n,
+        "answered_rate": _rate(len(answered), n),
+        "citation_rate": _rate(sum(bool(r["cited"]) for r in answered), len(answered)),
+        "invalid_citation_rate": _rate(sum(bool(r["invalid_citations"]) for r in answered), len(answered)),
+        "grounded_rate": _rate(sum(r["grounded"] for r in rows), n),
+        "per_question": rows,
+    }
+
+
+def main() -> None:
+    parser = argparse.ArgumentParser(description="LLM cevaplarının atıf oranlarını test setinde ölçer.")
+    parser.add_argument("--testset", required=True, help="Soru / beklenen kaynak JSON dosyası")
+    parser.add_argument("--top-k", type=int, default=DEFAULT_TOP_K)
+    parser.add_argument("--max-distance", type=float, default=None,
+                        help="llm_chain.py ile aynı: bu mesafeden uzak parçaları kullanma")
+    parser.add_argument("--db-path", default="chroma_db")
+    parser.add_argument("--embedding-model", default=None, help="ingest.py'de kullanılan model")
+    parser.add_argument("--model", default=DEFAULT_MODEL)
+    parser.add_argument("--output-json", default=None, help="Sonuçları JSON olarak kaydet")
+    args = parser.parse_args()
+    if args.top_k <= 0:
+        parser.error(f"--top-k pozitif olmalı, verilen: {args.top_k}")
+
+    testset = load_testset(args.testset)
+    retriever = Retriever(args.db_path, embedding_model=args.embedding_model)
+    result = evaluate_answers(retriever, AnthropicLLM(args.model), testset, args.top_k, args.max_distance)
+    result["model"] = args.model
+
+    for r in result["per_question"]:
+        mark = "OK " if r["grounded"] else ("---" if not r["answered"] else "YOK")
+        print(f"[{mark}] {r['question']}  (beklenen: {r['expected_source']}, atıf: {r['cited_sources'] or '-'})")
+    print(f"\nn={result['n']}  answered={result['answered_rate']:.3f}  citation={result['citation_rate']:.3f}  "
+          f"invalid_citation={result['invalid_citation_rate']:.3f}  grounded={result['grounded_rate']:.3f}")
+
+    if args.output_json:
+        with open(args.output_json, "w", encoding="utf-8") as f:
+            json.dump(result, f, indent=2, ensure_ascii=False)
+        print(f"Sonuçlar kaydedildi: {args.output_json}")
+
+
+if __name__ == "__main__":
+    main()
