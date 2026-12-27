@@ -73,3 +73,25 @@ def test_empty_testset_returns_zero_rates():
     result = evaluate_answers(FakeRetriever(), ScriptedLLM([]), [], top_k=2)
     assert result["n"] == 0
     assert result["citation_rate"] == 0.0 and result["grounded_rate"] == 0.0
+
+
+def test_context_hit_separates_retrieval_misses_from_citation_misses():
+    testset = [
+        {"question": "a", "expected_source": "ders4.pdf"},   # bağlamda, atıf var
+        {"question": "b", "expected_source": "ders3.md"},    # bağlamda, atıf yok -> üretim hatası
+        {"question": "c", "expected_source": "ders9.md"},    # bağlamda değil -> retrieval hatası
+    ]
+    llm = ScriptedLLM(["x [Kaynak 1]", "y [Kaynak 1]", "z [Kaynak 1]"])
+    result = evaluate_answers(FakeRetriever(), llm, testset, top_k=2)
+    assert [r["context_hit"] for r in result["per_question"]] == [True, True, False]
+    assert result["context_hit_rate"] == pytest.approx(2 / 3)
+    assert result["grounded_given_context_rate"] == pytest.approx(1 / 2)
+
+
+def test_answer_lists_context_sources_without_duplicates():
+    class DupRetriever:
+        def query(self, question, top_k):
+            return [CHUNKS[0], dict(CHUNKS[0], page=4), CHUNKS[1]]
+
+    answer = answer_question("q", DupRetriever(), ScriptedLLM(["[Kaynak 1]"]), top_k=3)
+    assert answer.context_sources == ["ders4.pdf", "ders3.md"]

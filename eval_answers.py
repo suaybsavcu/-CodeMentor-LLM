@@ -10,6 +10,12 @@ Metrikler (n = soru sayısı):
 - invalid_citation_rate: cevaplanan sorular içinde bağlamda olmayan numaraya atıf yapanlar
   (modelin kaynak uydurduğunun işareti).
 - grounded_rate: tüm sorular içinde cevabın beklenen kaynağa atıf yaptığı oran.
+- context_hit_rate: tüm sorular içinde beklenen kaynağın LLM'e verilen bağlamda olduğu oran
+  (retrieval + --max-distance filtresi sonrası).
+- grounded_given_context_rate: beklenen kaynak bağlamdayken cevabın ona atıf yaptığı oran.
+
+Son ikisi hatanın nerede olduğunu ayırır: context_hit_rate düşükse sorun retrieval'da,
+context_hit_rate yüksek ama grounded_given_context_rate düşükse sorun cevap üretiminde.
 
 Bu metrikler atıfları kontrol eder; cümlelerin kaynakla anlamca örtüşmesini
 (tam faithfulness) ölçmez.
@@ -44,9 +50,11 @@ def evaluate_answers(retriever: Any, llm: LLM, testset: list[dict[str, Any]], to
             "invalid_citations": answer.invalid_citations,
             "cited_sources": answer.cited_sources,
             "grounded": item["expected_source"] in answer.cited_sources,
+            "context_hit": item["expected_source"] in answer.context_sources,
         })
     n = len(rows)
     answered = [r for r in rows if r["answered"]]
+    in_context = [r for r in rows if r["context_hit"]]
     return {
         "top_k": top_k,
         "max_distance": max_distance,
@@ -55,6 +63,8 @@ def evaluate_answers(retriever: Any, llm: LLM, testset: list[dict[str, Any]], to
         "citation_rate": _rate(sum(bool(r["cited"]) for r in answered), len(answered)),
         "invalid_citation_rate": _rate(sum(bool(r["invalid_citations"]) for r in answered), len(answered)),
         "grounded_rate": _rate(sum(r["grounded"] for r in rows), n),
+        "context_hit_rate": _rate(len(in_context), n),
+        "grounded_given_context_rate": _rate(sum(r["grounded"] for r in in_context), len(in_context)),
         "per_question": rows,
     }
 
@@ -83,6 +93,9 @@ def main() -> None:
         print(f"[{mark}] {r['question']}  (beklenen: {r['expected_source']}, atıf: {r['cited_sources'] or '-'})")
     print(f"\nn={result['n']}  answered={result['answered_rate']:.3f}  citation={result['citation_rate']:.3f}  "
           f"invalid_citation={result['invalid_citation_rate']:.3f}  grounded={result['grounded_rate']:.3f}")
+    print(f"context_hit={result['context_hit_rate']:.3f}  "
+          f"grounded_given_context={result['grounded_given_context_rate']:.3f}  "
+          "(context_hit düşükse sorun retrieval'da, değilse cevap üretiminde)")
 
     if args.output_json:
         with open(args.output_json, "w", encoding="utf-8") as f:

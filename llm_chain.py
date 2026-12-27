@@ -46,6 +46,8 @@ class Answer:
     invalid_citations: list[int] = field(default_factory=list)
     # Geçerli atıf yapılan parçaların dosya adları (`source`), ilk görülme sırasıyla.
     cited_sources: list[str] = field(default_factory=list)
+    # LLM'e bağlam olarak verilen parçaların dosya adları (`source`), tekrarsız.
+    context_sources: list[str] = field(default_factory=list)
 
 
 def check_citations(text: str, n_chunks: int) -> tuple[list[int], list[int]]:
@@ -103,7 +105,8 @@ def answer_question(
     cited, invalid = check_citations(text, len(chunks))
     cited_sources = list(dict.fromkeys(chunks[n - 1]["source"] for n in cited))
     return Answer(text=text, sources=unique_sources(chunks), cited=cited, invalid_citations=invalid,
-                  cited_sources=cited_sources)
+                  cited_sources=cited_sources,
+                  context_sources=list(dict.fromkeys(c["source"] for c in chunks)))
 
 
 def answer_warnings(answer: Answer) -> list[str]:
