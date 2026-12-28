@@ -28,7 +28,7 @@ import json
 from typing import Any, Optional
 
 from eval_retrieval import load_testset
-from llm_chain import DEFAULT_MODEL, LLM, AnthropicLLM, answer_question
+from llm_chain import BACKENDS, LLM, answer_question, make_llm
 from retriever import DEFAULT_TOP_K, Retriever
 
 
@@ -77,7 +77,9 @@ def main() -> None:
                         help="llm_chain.py ile aynı: bu mesafeden uzak parçaları kullanma")
     parser.add_argument("--db-path", default="chroma_db")
     parser.add_argument("--embedding-model", default=None, help="ingest.py'de kullanılan model")
-    parser.add_argument("--model", default=DEFAULT_MODEL)
+    parser.add_argument("--backend", choices=BACKENDS, default="anthropic",
+                        help="LLM arka ucu: anthropic (API) ya da ollama (yerel açık kaynak model)")
+    parser.add_argument("--model", default=None, help="Model adı (verilmezse arka ucun varsayılanı)")
     parser.add_argument("--output-json", default=None, help="Sonuçları JSON olarak kaydet")
     args = parser.parse_args()
     if args.top_k <= 0:
@@ -85,7 +87,7 @@ def main() -> None:
 
     testset = load_testset(args.testset)
     retriever = Retriever(args.db_path, embedding_model=args.embedding_model)
-    result = evaluate_answers(retriever, AnthropicLLM(args.model), testset, args.top_k, args.max_distance)
+    result = evaluate_answers(retriever, make_llm(args.backend, args.model), testset, args.top_k, args.max_distance)
     result["model"] = args.model
 
     for r in result["per_question"]:

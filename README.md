@@ -29,7 +29,7 @@ LLM (Claude API veya açık kaynak Llama/Mistral) + bağlam → Cevap + kaynak r
 |---|---|
 | Embedding | sentence-transformers |
 | Vektör DB | ChromaDB |
-| LLM | Anthropic API (Claude); `complete(system, prompt)` arayüzüyle başka arka uç (ör. Ollama) eklenebilir |
+| LLM | Anthropic API (Claude) ya da yerel Ollama (Llama / Mistral / Qwen, `--backend ollama`); `complete(system, prompt)` arayüzüyle başka arka uç eklenebilir |
 | Doküman işleme | pypdf |
 
 ## 📁 Proje Yapısı
@@ -39,7 +39,7 @@ LLM (Claude API veya açık kaynak Llama/Mistral) + bağlam → Cevap + kaynak r
 ├── retriever.py     # soruya en yakın parçaları kaynaklarıyla getirir
 ├── eval_retrieval.py # test setinde hit@k (k=1..top_k eğrisi) ve MRR ölçümü
 ├── compare_retrieval.py # birden fazla eval JSON'unu MRR'ye göre sıralı tabloda karşılaştırır
-├── llm_chain.py     # retrieval + LLM: [Kaynak N] atıflı cevap
+├── llm_chain.py     # retrieval + LLM (Anthropic ya da Ollama): [Kaynak N] atıflı cevap
 ├── eval_answers.py  # test setinde cevapların atıf oranları (citation / invalid / grounded)
 ├── app.py           # Streamlit chat arayüzü (llm_chain akışını kullanır)
 ├── tests/           # pytest birim testleri (parçalama, id üretimi, retrieval)
@@ -78,6 +78,10 @@ python compare_retrieval.py minilm.json e5.json c300.json
 export ANTHROPIC_API_KEY=...
 python llm_chain.py "Python'da liste comprehension nedir?" --top-k 4 --max-distance 1.0
 
+# API anahtarı olmadan yerel açık kaynak modelle (Ollama: `ollama pull llama3.1:8b` ve `ollama serve`)
+python llm_chain.py "Python'da liste comprehension nedir?" --backend ollama --model llama3.1:8b
+python eval_answers.py --testset data/retrieval_testset.json --backend ollama --output-json answers_llama.json
+
 # Test setindeki her soruyu cevaplatıp atıf oranlarını ölç (her soru bir API çağrısı)
 python eval_answers.py --testset data/retrieval_testset.json --top-k 4 --output-json answers.json
 
@@ -96,7 +100,7 @@ pytest -q
 >
 > `ingest.py` tekrar çalıştırıldığında parçalar dosya yoluna göre `upsert` edilir; aynı dosya iki kez yüklenmez, değişen içerik güncellenir ve dosya kısaldıysa eski fazladan parçalar silinir. Kaynak klasörden silinen dosyaların parçaları varsayılan olarak veritabanında kalır; `--prune` verilirse bunlar da kaldırılır (aynı `--db-path`'e farklı klasörler yüklüyorsanız `--prune` kullanmayın, diğer klasörlerin parçaları da silinir).
 >
-> `llm_chain.py`, `--max-distance` verildiğinde sorudan uzak parçaları eler; hiç uygun parça kalmazsa LLM'i çağırmadan "materyallerde bulamadım" cevabı döner. Model `--model` ya da `CODEMENTOR_MODEL` ile seçilir.
+> `llm_chain.py`, `--max-distance` verildiğinde sorudan uzak parçaları eler; hiç uygun parça kalmazsa LLM'i çağırmadan "materyallerde bulamadım" cevabı döner. Model `--model` ya da `CODEMENTOR_MODEL` ile seçilir. `--backend ollama` verilirse cevap yerel Ollama sunucusundan (`OLLAMA_HOST`, varsayılan `http://localhost:11434`) alınır; varsayılan model `llama3.1:8b`, sıcaklık 0 (aynı soruya aynı cevap, `eval_answers.py` sonuçları tekrarlanabilir). Böylece Claude ile açık kaynak bir modelin atıf oranları aynı test setinde karşılaştırılabilir.
 >
 > `llm_chain.py`, cevaptaki `[Kaynak N]` atıflarını bağlamdaki parça sayısına göre kontrol eder (`check_citations`): hiç atıf yoksa ya da bağlamda olmayan bir kaynak numarası uydurulmuşsa uyarı yazdırır.
 >

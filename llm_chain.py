@@ -4,17 +4,24 @@ Akış: soru -> Retriever (ChromaDB) -> bağlam + talimat -> LLM -> cevap + kayn
 
 LLM katmanı değiştirilebilir: `complete(system, prompt) -> str` metodu olan her
 nesne kullanılabilir. Varsayılan arka uç Anthropic API'dir; anahtar yalnızca
-`ANTHROPIC_API_KEY` ortam değişkeninden okunur, koda yazılmaz.
+`ANTHROPIC_API_KEY` ortam değişkeninden okunur, koda yazılmaz. `--backend ollama`
+ile yerel bir Ollama sunucusundaki açık kaynak model kullanılır.
 """
 import argparse
+import json
 import os
 import re
+import urllib.error
+import urllib.request
 from dataclasses import dataclass, field
 from typing import Any, Optional, Protocol
 
 from retriever import DEFAULT_TOP_K, Retriever, format_chunks, format_source
 
 DEFAULT_MODEL = os.environ.get("CODEMENTOR_MODEL", "claude-sonnet-5-5")
+DEFAULT_OLLAMA_MODEL = "llama3.1:8b"
+DEFAULT_OLLAMA_URL = os.environ.get("OLLAMA_HOST", "http://localhost:11434")
+BACKENDS = ("anthropic", "ollama")
 NO_CONTEXT_ANSWER = (
     "Bu soruyu ders materyallerinde bulamadım. Soruyu farklı ifade etmeyi "
     "ya da ilgili notları `ingest.py` ile yüklemeyi deneyebilirsin."
@@ -157,6 +164,52 @@ class AnthropicLLM:
         return "".join(block.text for block in response.content if block.type == "text")
 
 
+class OllamaLLM:
+    """Yerel Ollama sunucusu arka ucu (açık kaynak Llama / Mistral / Qwen; API anahtarı gerekmez).
+
+    Ollama'nın `/api/chat` uç noktasını standart kütüphane ile çağırır, ek paket gerektirmez.
+    Model önceden `ollama pull <model>` ile indirilmiş olmalıdır.
+    """
+
+    def __init__(self, model: str = DEFAULT_OLLAMA_MODEL, base_url: str = DEFAULT_OLLAMA_URL,
+                 timeout: float = 120.0, temperature: float = 0.0):
+        if not base_url.startswith(("http://", "https://")):
+            base_url = "http://" + base_url  # OLLAMA_HOST genelde "localhost:11434" biçiminde verilir
+        self.model = model
+        self.url = base_url.rstrip("/") + "/api/chat"
+        self.timeout = timeout
+        # 0 sıcaklık: aynı soru aynı cevabı verir, eval_answers.py sonuçları tekrarlanabilir olur.
+        self.temperature = temperature
+
+    def complete(self, system: str, prompt: str) -> str:
+        payload = {
+            "model": self.model,
+            "stream": False,
+            "options": {"temperature": self.temperature},
+            "messages": [{"role": "system", "content": system}, {"role": "user", "content": prompt}],
+        }
+        request = urllib.request.Request(self.url, data=json.dumps(payload).encode("utf-8"),
+                                         headers={"Content-Type": "application/json"})
+        try:
+            with urllib.request.urlopen(request, timeout=self.timeout) as response:
+                data = json.loads(response.read().decode("utf-8"))
+        except urllib.error.HTTPError as exc:
+            raise RuntimeError(f"Ollama hata döndürdü ({exc.code}); model indirildi mi? "
+                               f"`ollama pull {self.model}`") from exc
+        except urllib.error.URLError as exc:
+            raise RuntimeError(f"Ollama sunucusuna bağlanılamadı ({self.url}); `ollama serve` çalışıyor mu?") from exc
+        return data.get("message", {}).get("content", "")
+
+
+def make_llm(backend: str = "anthropic", model: Optional[str] = None) -> LLM:
+    """Seçilen arka uç için LLM nesnesi döndürür; ``model`` verilmezse arka ucun varsayılanı kullanılır."""
+    if backend == "anthropic":
+        return AnthropicLLM(model or DEFAULT_MODEL)
+    if backend == "ollama":
+        return OllamaLLM(model or DEFAULT_OLLAMA_MODEL)
+    raise ValueError(f"bilinmeyen arka uç: {backend} (seçenekler: {', '.join(BACKENDS)})")
+
+
 def main() -> None:
     parser = argparse.ArgumentParser(description="Ders materyallerine dayalı, kaynak gösteren cevap üretir.")
     parser.add_argument("question", help="Sorulacak soru")
@@ -165,7 +218,10 @@ def main() -> None:
     parser.add_argument("--embedding-model", default=None, help="ingest.py'de kullanılan model")
     parser.add_argument("--max-distance", type=float, default=None,
                         help="Bu mesafeden uzak parçaları kullanma (alakasız bağlamı eler)")
-    parser.add_argument("--model", default=DEFAULT_MODEL)
+    parser.add_argument("--backend", choices=BACKENDS, default="anthropic",
+                        help="LLM arka ucu: anthropic (API) ya da ollama (yerel açık kaynak model)")
+    parser.add_argument("--model", default=None,
+                        help=f"Model adı (varsayılan: anthropic için {DEFAULT_MODEL}, ollama için {DEFAULT_OLLAMA_MODEL})")
     parser.add_argument("--show-prompt", action="store_true",
                         help="LLM çağırmadan oluşturulan prompt'u yazdır")
     args = parser.parse_args()
@@ -176,7 +232,7 @@ def main() -> None:
         print(build_prompt(args.question, chunks))
         return
 
-    result = answer_question(args.question, retriever, AnthropicLLM(args.model),
+    result = answer_question(args.question, retriever, make_llm(args.backend, args.model),
                              top_k=args.top_k, max_distance=args.max_distance)
     print(format_answer(result))
 
