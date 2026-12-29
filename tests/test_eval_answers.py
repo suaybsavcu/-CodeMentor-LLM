@@ -1,7 +1,7 @@
 """eval_answers.py için birim testleri (sahte retriever ve LLM; ağ/API gerektirmez)."""
 import pytest
 
-from eval_answers import evaluate_answers
+from eval_answers import evaluate_answers, latency_summary
 from llm_chain import answer_question
 
 CHUNKS = [
@@ -95,3 +95,29 @@ def test_answer_lists_context_sources_without_duplicates():
 
     answer = answer_question("q", DupRetriever(), ScriptedLLM(["[Kaynak 1]"]), top_k=3)
     assert answer.context_sources == ["ders4.pdf", "ders3.md"]
+
+
+def test_latency_summary_uses_nearest_rank_p95():
+    assert latency_summary([]) is None
+    values = [float(i) for i in range(1, 21)]  # 1..20 s
+    assert latency_summary(values) == {"mean": 10.5, "median": 10.5, "p95": 19.0}
+    assert latency_summary([2.0]) == {"mean": 2.0, "median": 2.0, "p95": 2.0}
+
+
+def test_evaluate_answers_reports_latency_of_answered_questions_only():
+    ticks = iter([0.0, 1.5, 10.0, 10.0])  # q1 takes 1.5 s, q2 is not answered (0 s)
+
+    class EmptyRetriever:
+        def __init__(self):
+            self.calls = 0
+
+        def query(self, question, top_k):
+            self.calls += 1
+            return CHUNKS[:top_k] if self.calls == 1 else []
+
+    result = evaluate_answers(EmptyRetriever(), ScriptedLLM(["[Kaynak 1]"]),
+                              [{"question": "a", "expected_source": "ders4.pdf"},
+                               {"question": "b", "expected_source": "ders4.pdf"}],
+                              top_k=2, clock=lambda: next(ticks))
+    assert [r["latency_s"] for r in result["per_question"]] == [1.5, 0.0]
+    assert result["latency"] == {"mean": 1.5, "median": 1.5, "p95": 1.5}

@@ -14,6 +14,9 @@ Metrikler (n = soru sayısı):
   (retrieval + --max-distance filtresi sonrası).
 - grounded_given_context_rate: beklenen kaynak bağlamdayken cevabın ona atıf yaptığı oran.
 
+- latency: LLM'in çağrıldığı sorularda cevap süresi (saniye; retrieval dahil): mean / median / p95.
+  Claude API ile yerel Ollama modelini atıf kalitesinin yanında hız açısından da karşılaştırmak için.
+
 Son ikisi hatanın nerede olduğunu ayırır: context_hit_rate düşükse sorun retrieval'da,
 context_hit_rate yüksek ama grounded_given_context_rate düşükse sorun cevap üretiminde.
 
@@ -25,7 +28,10 @@ Kullanım (ANTHROPIC_API_KEY gerekir, her soru bir API çağrısıdır):
 """
 import argparse
 import json
-from typing import Any, Optional
+import math
+import statistics
+import time
+from typing import Any, Callable, Optional
 
 from eval_retrieval import load_testset
 from llm_chain import BACKENDS, LLM, answer_question, make_llm
@@ -36,12 +42,28 @@ def _rate(count: int, total: int) -> float:
     return count / total if total else 0.0
 
 
+def latency_summary(seconds: list[float]) -> Optional[dict[str, float]]:
+    """Süre listesinin mean / median / p95 özeti (p95: nearest-rank yöntemi); liste boşsa None."""
+    if not seconds:
+        return None
+    ordered = sorted(seconds)
+    p95 = ordered[max(0, math.ceil(0.95 * len(ordered)) - 1)]
+    return {"mean": round(statistics.fmean(ordered), 3), "median": round(statistics.median(ordered), 3),
+            "p95": round(p95, 3)}
+
+
 def evaluate_answers(retriever: Any, llm: LLM, testset: list[dict[str, Any]], top_k: int = DEFAULT_TOP_K,
-                     max_distance: Optional[float] = None) -> dict[str, Any]:
-    """Her soruyu cevaplatır ve atıf metriklerini (bkz. modül açıklaması) döndürür."""
+                     max_distance: Optional[float] = None,
+                     clock: Callable[[], float] = time.perf_counter) -> dict[str, Any]:
+    """Her soruyu cevaplatır ve atıf metriklerini (bkz. modül açıklaması) döndürür.
+
+    ``clock`` cevap süresini ölçmek için kullanılır (testlerde sahte saat verilebilir).
+    """
     rows = []
     for item in testset:
+        start = clock()
         answer = answer_question(item["question"], retriever, llm, top_k=top_k, max_distance=max_distance)
+        elapsed = clock() - start
         rows.append({
             "question": item["question"],
             "expected_source": item["expected_source"],
@@ -51,6 +73,7 @@ def evaluate_answers(retriever: Any, llm: LLM, testset: list[dict[str, Any]], to
             "cited_sources": answer.cited_sources,
             "grounded": item["expected_source"] in answer.cited_sources,
             "context_hit": item["expected_source"] in answer.context_sources,
+            "latency_s": round(elapsed, 3),
         })
     n = len(rows)
     answered = [r for r in rows if r["answered"]]
@@ -65,6 +88,7 @@ def evaluate_answers(retriever: Any, llm: LLM, testset: list[dict[str, Any]], to
         "grounded_rate": _rate(sum(r["grounded"] for r in rows), n),
         "context_hit_rate": _rate(len(in_context), n),
         "grounded_given_context_rate": _rate(sum(r["grounded"] for r in in_context), len(in_context)),
+        "latency": latency_summary([r["latency_s"] for r in answered]),
         "per_question": rows,
     }
 
@@ -98,6 +122,9 @@ def main() -> None:
     print(f"context_hit={result['context_hit_rate']:.3f}  "
           f"grounded_given_context={result['grounded_given_context_rate']:.3f}  "
           "(context_hit düşükse sorun retrieval'da, değilse cevap üretiminde)")
+    if result["latency"]:
+        lat = result["latency"]
+        print(f"latency (s): mean={lat['mean']:.2f}  median={lat['median']:.2f}  p95={lat['p95']:.2f}")
 
     if args.output_json:
         with open(args.output_json, "w", encoding="utf-8") as f:
