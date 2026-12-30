@@ -3,7 +3,7 @@ import json
 
 import pytest
 
-from eval_retrieval import (distance_stats, evaluate, first_hit_rank, hit_curve, load_testset,
+from eval_retrieval import (distance_stats, evaluate, first_hit_rank, hit_curve, load_testset, unknown_sources,
                             per_source_breakdown)
 from retriever import Retriever
 
@@ -167,3 +167,24 @@ def test_evaluate_reports_per_source():
     r = evaluate(Retriever(collection=KeywordCollection()), testset, top_k=3)
     assert r["per_source"]["ders3.md"] == {"n": 2, "hits": 2, "hit_at_k": 1.0, "mrr": 0.5}
     assert list(r["per_source"]) == ["ders3.md", "ders4.pdf"]
+
+
+def test_unknown_sources_lists_expected_files_missing_from_index():
+    testset = [
+        {"question": "liste?", "expected_source": "ders4.pdf"},
+        {"question": "döngü?", "expected_source": "ders_3.md"},
+        {"question": "sınıf?", "expected_source": "ders_3.md"},
+        {"question": "sınıf 2?", "expected_source": "ders9.pdf"},
+    ]
+    assert unknown_sources(testset, {"ders4.pdf", "ders3.md"}) == ["ders9.pdf", "ders_3.md"]
+    assert unknown_sources(testset[:1], {"ders4.pdf"}) == []
+
+
+def test_retriever_indexed_sources_reads_collection_metadata():
+    class Collection:
+        def get(self, include):
+            assert include == ["metadatas"]
+            return {"metadatas": [{"source": "a.pdf", "page": 1}, {"source": "a.pdf", "page": 2},
+                                  {"source": "b.md"}, None, {}]}
+
+    assert Retriever(collection=Collection()).indexed_sources() == {"a.pdf", "b.md"}

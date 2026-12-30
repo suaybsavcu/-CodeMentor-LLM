@@ -66,6 +66,11 @@ class Retriever:
         results = self.collection.query(query_texts=[question], n_results=top_k)
         return results_to_chunks(results)
 
+    def indexed_sources(self) -> set[str]:
+        """Koleksiyondaki tüm parçaların `source` adları (tekrarsız)."""
+        metas = self.collection.get(include=["metadatas"])["metadatas"] or []
+        return {m["source"] for m in metas if m and m.get("source")}
+
     def format_context(self, question: str, top_k: int = DEFAULT_TOP_K) -> str:
         return format_chunks(self.query(question, top_k))
 

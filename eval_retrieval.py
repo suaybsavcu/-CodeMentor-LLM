@@ -87,6 +87,15 @@ def per_source_breakdown(rows: list[dict[str, Any]]) -> dict[str, dict[str, Any]
     return dict(sorted(out.items(), key=lambda kv: (kv[1]["hit_at_k"], kv[1]["mrr"], kv[0])))
 
 
+def unknown_sources(testset: list[dict[str, Any]], indexed: set[str]) -> list[str]:
+    """Test setinde beklenen ama veritabanında hiç parçası olmayan kaynaklar (sıralı).
+
+    Dosya adındaki bir yazım hatası ya da yüklenmemiş bir doküman, o sorularda
+    retrieval'ı sessizce 0 gösterir; bu liste metrikleri okumadan önce bunu yakalar.
+    """
+    return sorted({item["expected_source"] for item in testset} - set(indexed))
+
+
 def load_testset(path: str) -> list[dict[str, Any]]:
     """Test setini okur; her örnekte `question` ile `expected_source` olduğunu ve
     `expected_page` varsa pozitif bir tam sayı olduğunu doğrular."""
@@ -150,9 +159,14 @@ def main() -> None:
 
     model_name = resolve_embed_model(args.embedding_model)
     retriever = Retriever(args.db_path, embedding_model=model_name)
-    result = evaluate(retriever, load_testset(args.testset), args.top_k)
+    testset = load_testset(args.testset)
+    result = evaluate(retriever, testset, args.top_k)
     result["embedding_model"] = model_name
+    result["unknown_sources"] = unknown_sources(testset, retriever.indexed_sources())
     print(f"embedding modeli: {model_name}")
+    if result["unknown_sources"]:
+        print("UYARI: şu beklenen kaynakların veritabanında hiç parçası yok (dosya adı yazımı ya da "
+              f"ingest eksik olabilir; bu sorular her zaman YOK sayılır): {', '.join(result['unknown_sources'])}")
     for r in result["per_question"]:
         mark = f"#{r['rank']}" if r["rank"] else "YOK"
         expected = format_source({"source": r["expected_source"], "page": r["expected_page"]})
