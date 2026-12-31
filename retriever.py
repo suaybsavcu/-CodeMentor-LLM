@@ -2,8 +2,6 @@
 import argparse
 from typing import Any, Optional
 
-import numpy as np
-
 from embeddings import open_collection
 
 DEFAULT_TOP_K = 4
@@ -20,6 +18,8 @@ def mmr_select(distances: list[float], embeddings: Any, top_k: int, lambda_mult:
     sıralama), küçüldükçe birbirinin tekrarı olan parçalar (aynı slaytın kopyaları,
     örtüşen chunk'lar) yerine farklı bilgi taşıyan parçalar seçilir.
     """
+    import numpy as np  # yalnızca MMR kullanılırken gerekir; normal retrieval numpy'siz çalışır
+
     if not 0.0 <= lambda_mult <= 1.0:
         raise ValueError(f"lambda_mult 0 ile 1 arasında olmalı, verilen: {lambda_mult}")
     n = len(distances)

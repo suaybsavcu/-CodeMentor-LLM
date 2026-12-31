@@ -16,5 +16,5 @@ jobs:
       - uses: actions/setup-python@v5
         with:
           python-version: "3.12"
-      - run: pip install pytest  # testler ChromaDB ve LLM yerine sahte nesneler kullanır
+      - run: pip install pytest numpy  # testler ChromaDB ve LLM yerine sahte nesneler kullanır; numpy MMR için
       - run: python -m pytest -q
