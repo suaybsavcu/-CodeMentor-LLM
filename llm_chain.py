@@ -218,6 +218,8 @@ def main() -> None:
     parser.add_argument("--embedding-model", default=None, help="ingest.py'de kullanılan model")
     parser.add_argument("--max-distance", type=float, default=None,
                         help="Bu mesafeden uzak parçaları kullanma (alakasız bağlamı eler)")
+    parser.add_argument("--mmr", type=float, default=None, metavar="LAMBDA",
+                        help="MMR ile tekrar eden bağlam parçalarını azalt (0-1, ör. 0.5)")
     parser.add_argument("--backend", choices=BACKENDS, default="anthropic",
                         help="LLM arka ucu: anthropic (API) ya da ollama (yerel açık kaynak model)")
     parser.add_argument("--model", default=None,
@@ -225,8 +227,10 @@ def main() -> None:
     parser.add_argument("--show-prompt", action="store_true",
                         help="LLM çağırmadan oluşturulan prompt'u yazdır")
     args = parser.parse_args()
+    if args.mmr is not None and not 0.0 <= args.mmr <= 1.0:
+        parser.error(f"--mmr 0 ile 1 arasında olmalı, verilen: {args.mmr}")
 
-    retriever = Retriever(args.db_path, embedding_model=args.embedding_model)
+    retriever = Retriever(args.db_path, embedding_model=args.embedding_model, mmr_lambda=args.mmr)
     if args.show_prompt:
         chunks = filter_chunks(retriever.query(args.question, args.top_k), args.max_distance)
         print(build_prompt(args.question, chunks))

@@ -74,6 +74,10 @@ python eval_retrieval.py --testset data/retrieval_testset.json --db-path chroma_
 python eval_retrieval.py --testset data/retrieval_testset.json --output-json minilm.json
 python compare_retrieval.py minilm.json e5.json c300.json
 
+# MMR ile çeşitlendirilmiş retrieval: tekrar eden parçalar yerine farklı bilgi taşıyanları seç
+python eval_retrieval.py --testset data/retrieval_testset.json --mmr 0.5 --output-json mmr05.json
+python retriever.py "for ve while farkı nedir?" --top-k 4 --mmr 0.5
+
 # Kaynak gösteren cevap (anahtar sadece ortam değişkeninden okunur)
 export ANTHROPIC_API_KEY=...
 python llm_chain.py "Python'da liste comprehension nedir?" --top-k 4 --max-distance 1.0
@@ -100,6 +104,8 @@ pytest -q
 >
 > `ingest.py` tekrar çalıştırıldığında parçalar dosya yoluna göre `upsert` edilir; aynı dosya iki kez yüklenmez, değişen içerik güncellenir ve dosya kısaldıysa eski fazladan parçalar silinir. Kaynak klasörden silinen dosyaların parçaları varsayılan olarak veritabanında kalır; `--prune` verilirse bunlar da kaldırılır (aynı `--db-path`'e farklı klasörler yüklüyorsanız `--prune` kullanmayın, diğer klasörlerin parçaları da silinir).
 >
+> `--mmr LAMBDA` (retriever.py, eval_retrieval.py, llm_chain.py) Maximal Marginal Relevance kullanır: `top_k × 4` aday getirilir ve her adımda `LAMBDA × alaka − (1 − LAMBDA) × seçilenlere en yüksek kosinüs benzerliği` skoru en yüksek parça seçilir (alaka = adaylar arasında 0-1'e ölçeklenmiş mesafe). `1` normal sıralamayla aynıdır; küçüldükçe aynı slaytın kopyaları ya da örtüşen chunk'lar yerine farklı parçalar bağlama girer. Etkisi `eval_retrieval.py --mmr ... --output-json` ve `compare_retrieval.py` ile ölçülebilir (JSON'da `mmr_lambda`).
+
 > `llm_chain.py`, `--max-distance` verildiğinde sorudan uzak parçaları eler; hiç uygun parça kalmazsa LLM'i çağırmadan "materyallerde bulamadım" cevabı döner. Model `--model` ya da `CODEMENTOR_MODEL` ile seçilir. `--backend ollama` verilirse cevap yerel Ollama sunucusundan (`OLLAMA_HOST`, varsayılan `http://localhost:11434`) alınır; varsayılan model `llama3.1:8b`, sıcaklık 0 (aynı soruya aynı cevap, `eval_answers.py` sonuçları tekrarlanabilir). Böylece Claude ile açık kaynak bir modelin atıf oranları aynı test setinde karşılaştırılabilir.
 >
 > `llm_chain.py`, cevaptaki `[Kaynak N]` atıflarını bağlamdaki parça sayısına göre kontrol eder (`check_citations`): hiç atıf yoksa ya da bağlamda olmayan bir kaynak numarası uydurulmuşsa uyarı yazdırır.

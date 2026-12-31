@@ -152,18 +152,23 @@ def main() -> None:
     parser.add_argument("--db-path", default="chroma_db")
     parser.add_argument("--embedding-model", default=None,
                         help="ingest.py'de kullanılan model (modelleri karşılaştırmak için)")
+    parser.add_argument("--mmr", type=float, default=None, metavar="LAMBDA",
+                        help="MMR ile çeşitlendirilmiş retrieval'ı ölç (0-1); verilmezse normal sıralama")
     parser.add_argument("--output-json", default=None, help="Sonuçları JSON olarak kaydet")
     args = parser.parse_args()
     if args.top_k <= 0:
         parser.error(f"--top-k pozitif olmalı, verilen: {args.top_k}")
+    if args.mmr is not None and not 0.0 <= args.mmr <= 1.0:
+        parser.error(f"--mmr 0 ile 1 arasında olmalı, verilen: {args.mmr}")
 
     model_name = resolve_embed_model(args.embedding_model)
-    retriever = Retriever(args.db_path, embedding_model=model_name)
+    retriever = Retriever(args.db_path, embedding_model=model_name, mmr_lambda=args.mmr)
     testset = load_testset(args.testset)
     result = evaluate(retriever, testset, args.top_k)
     result["embedding_model"] = model_name
+    result["mmr_lambda"] = args.mmr
     result["unknown_sources"] = unknown_sources(testset, retriever.indexed_sources())
-    print(f"embedding modeli: {model_name}")
+    print(f"embedding modeli: {model_name}" + (f"  MMR lambda={args.mmr}" if args.mmr is not None else ""))
     if result["unknown_sources"]:
         print("UYARI: şu beklenen kaynakların veritabanında hiç parçası yok (dosya adı yazımı ya da "
               f"ingest eksik olabilir; bu sorular her zaman YOK sayılır): {', '.join(result['unknown_sources'])}")
