@@ -3,7 +3,7 @@ import json
 
 import pytest
 
-from eval_retrieval import (distance_stats, evaluate, first_hit_rank, hit_curve, load_testset, unknown_sources,
+from eval_retrieval import (distance_stats, distinct_ratio, evaluate, first_hit_rank, hit_curve, load_testset, unknown_sources,
                             per_source_breakdown)
 from retriever import Retriever
 
@@ -188,3 +188,16 @@ def test_retriever_indexed_sources_reads_collection_metadata():
                                   {"source": "b.md"}, None, {}]}
 
     assert Retriever(collection=Collection()).indexed_sources() == {"a.pdf", "b.md"}
+
+
+def test_distinct_ratio_counts_repeated_pages():
+    assert distinct_ratio(["a.pdf, sayfa 1", "a.pdf, sayfa 1", "b.md"]) == pytest.approx(2 / 3)
+    assert distinct_ratio(["a.pdf, sayfa 1", "a.pdf, sayfa 2"]) == 1.0
+    assert distinct_ratio([]) is None
+
+
+def test_evaluate_reports_mean_distinct_ratio():
+    retriever = Retriever(collection=KeywordCollection())
+    result = evaluate(retriever, [{"question": "liste nedir", "expected_source": "ders4.pdf"}], top_k=3)
+    assert result["per_question"][0]["distinct_ratio"] == 1.0
+    assert result["mean_distinct_ratio"] == 1.0

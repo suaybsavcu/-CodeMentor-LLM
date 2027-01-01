@@ -96,6 +96,17 @@ def unknown_sources(testset: list[dict[str, Any]], indexed: set[str]) -> list[st
     return sorted({item["expected_source"] for item in testset} - set(indexed))
 
 
+def distinct_ratio(retrieved: list[str]) -> Optional[float]:
+    """Getirilen parçalar içinde farklı konumların (dosya + sayfa) oranı; liste boşsa None.
+
+    1.0: her parça farklı bir dosya/sayfadan; düşük değer bağlamın aynı sayfanın
+    tekrarlarıyla dolduğunu gösterir. `--mmr` etkisini hit@k'nın yanında ölçmeye yarar.
+    """
+    if not retrieved:
+        return None
+    return len(set(retrieved)) / len(retrieved)
+
+
 def load_testset(path: str) -> list[dict[str, Any]]:
     """Test setini okur; her örnekte `question` ile `expected_source` olduğunu ve
     `expected_page` varsa pozitif bir tam sayı olduğunu doğrular."""
@@ -120,6 +131,7 @@ def evaluate(retriever: Retriever, testset: list[dict[str, Any]], top_k: int = D
     hit_distance_stats: ilk isabet eden parçaların mesafe özeti (bkz. `distance_stats`).
     hit_curve: k = 1..top_k için hit@k (bkz. `hit_curve`).
     per_source: beklenen kaynağa göre hit@k ve MRR (bkz. `per_source_breakdown`).
+    mean_distinct_ratio: sorular üzerinden ortalama `distinct_ratio` (bağlam çeşitliliği).
     """
     rows = []
     for item in testset:
@@ -135,12 +147,15 @@ def evaluate(retriever: Retriever, testset: list[dict[str, Any]], top_k: int = D
             "hit_distance": chunks[rank - 1].get("distance") if rank else None,
             "retrieved": [format_source(c) for c in chunks],
         })
+        rows[-1]["distinct_ratio"] = distinct_ratio(rows[-1]["retrieved"])
     n = len(rows)
     hits = sum(r["rank"] is not None for r in rows)
     mrr = sum(1.0 / r["rank"] for r in rows if r["rank"] is not None) / n if n else 0.0
     hit_distances = [r["hit_distance"] for r in rows if r["hit_distance"] is not None]
+    ratios = [r["distinct_ratio"] for r in rows if r["distinct_ratio"] is not None]
     return {"top_k": top_k, "n": n, "hit_at_k": hits / n if n else 0.0, "mrr": mrr,
             "hit_distance_stats": distance_stats(hit_distances),
+            "mean_distinct_ratio": statistics.mean(ratios) if ratios else None,
             "hit_curve": hit_curve([r["rank"] for r in rows], top_k),
             "per_source": per_source_breakdown(rows), "per_question": rows}
 
@@ -179,6 +194,8 @@ def main() -> None:
     print(f"\nn={result['n']}  hit@{args.top_k}={result['hit_at_k']:.3f}  MRR@{args.top_k}={result['mrr']:.3f}")
     curve = "  ".join(f"@{k}={v:.3f}" for k, v in result["hit_curve"].items())
     print(f"hit@k eğrisi: {curve}")
+    if result["mean_distinct_ratio"] is not None:
+        print(f"bağlam çeşitliliği (farklı dosya/sayfa oranı): {result['mean_distinct_ratio']:.3f}")
     print("\nkaynak bazında (en zayıftan güçlüye):")
     for source, s in result["per_source"].items():
         print(f"  {source}: {s['hits']}/{s['n']}  hit@{args.top_k}={s['hit_at_k']:.3f}  MRR={s['mrr']:.3f}")

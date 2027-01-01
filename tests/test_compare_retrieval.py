@@ -42,3 +42,12 @@ def test_format_table_handles_missing_curve():
     assert "hit@2" in table
     eski_line = next(line for line in table.splitlines() if line.startswith("eski"))
     assert eski_line.split()[-1] == "-"
+
+
+def test_format_table_shows_diversity_when_present():
+    res = _result(0.5, 0.8)
+    res["mean_distinct_ratio"] = 0.75
+    table = format_table([summarize("mmr", res), summarize("eski", _result(0.3, 0.6))])
+    assert "çeşitlilik" in table
+    assert "0.750" in next(line for line in table.splitlines() if line.startswith("mmr"))
+    assert next(line for line in table.splitlines() if line.startswith("eski")).split()[4] == "-"

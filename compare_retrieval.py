@@ -1,7 +1,7 @@
 """CodeMentor-LLM - Birden fazla retrieval değerlendirmesini yan yana karşılaştırma.
 
 `eval_retrieval.py --output-json` ile farklı ayarlarda (embedding modeli, parça
-boyutu, ...) üretilen sonuç dosyalarını okur ve tek tabloda gösterir:
+boyutu, ...) üretilen sonuç dosyalarını okur ve tek tabloda gösterir (varsa bağlam çeşitliliği `mean_distinct_ratio` dahil):
 
     python compare_retrieval.py minilm.json e5.json c300.json
 
@@ -40,6 +40,7 @@ def summarize(label: str, result: dict[str, Any]) -> dict[str, Any]:
         "hit_at_k": float(result["hit_at_k"]),
         "mrr": float(result["mrr"]),
         "hit_curve": curve,
+        "distinct": result.get("mean_distinct_ratio"),
     }
 
 
@@ -56,10 +57,12 @@ def compare(rows: list[dict[str, Any]]) -> tuple[list[dict[str, Any]], list[str]
 def format_table(rows: list[dict[str, Any]]) -> str:
     """Karşılaştırma tablosunu düz metin olarak üretir."""
     max_k = max((max(r["hit_curve"], default=0) for r in rows), default=0)
-    headers = ["çalıştırma", "embedding modeli", "n", "MRR"] + [f"hit@{k}" for k in range(1, max_k + 1)]
+    headers = ["çalıştırma", "embedding modeli", "n", "MRR", "çeşitlilik"] + [f"hit@{k}" for k in range(1, max_k + 1)]
     table = []
     for r in rows:
-        cells = [r["label"], r["embedding_model"], str(r["n"]), f"{r['mrr']:.3f}"]
+        distinct = r.get("distinct")
+        cells = [r["label"], r["embedding_model"], str(r["n"]), f"{r['mrr']:.3f}",
+                 f"{distinct:.3f}" if distinct is not None else "-"]
         cells += [f"{r['hit_curve'][k]:.3f}" if k in r["hit_curve"] else "-" for k in range(1, max_k + 1)]
         table.append(cells)
     widths = [max(len(h), *(len(row[i]) for row in table)) for i, h in enumerate(headers)]
