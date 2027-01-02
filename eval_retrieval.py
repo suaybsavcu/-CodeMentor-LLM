@@ -17,6 +17,7 @@ verilirse isabet sayfa düzeyinde aranır: hem dosya hem sayfa eşleşmeli.
 
 Kullanım:
     python eval_retrieval.py --testset data/retrieval_testset.json --top-k 3
+    python eval_retrieval.py --testset data/retrieval_testset.json --bootstrap 1000   # %95 güven aralığı
 """
 import argparse
 import json
@@ -107,6 +108,41 @@ def distinct_ratio(retrieved: list[str]) -> Optional[float]:
     return len(set(retrieved)) / len(retrieved)
 
 
+def bootstrap_ci(ranks: list[Optional[int]], n_resamples: int = 1000, confidence: float = 0.95,
+                 seed: int = 0) -> Optional[dict[str, dict[str, float]]]:
+    """hit@k ve MRR@k için soru bazlı bootstrap güven aralığı (yüzdelik yöntemi).
+
+    Sorular yerine koyarak `n_resamples` kez yeniden örneklenir ve her örnekte metrikler
+    yeniden hesaplanır. 20-30 soruluk küçük bir test setinde iki embedding modeli
+    arasındaki 0.05'lik MRR farkının gürültü olup olmadığını gösterir. Liste boşsa None.
+    Dönüş: {"hit_at_k": {"low", "high"}, "mrr": {"low", "high"}}.
+    """
+    if n_resamples <= 0:
+        raise ValueError(f"n_resamples pozitif olmalı, verilen: {n_resamples}")
+    if not 0.0 < confidence < 1.0:
+        raise ValueError(f"confidence (0, 1) aralığında olmalı, verilen: {confidence}")
+    if not ranks:
+        return None
+    import random
+
+    rng = random.Random(seed)
+    n = len(ranks)
+    hit_samples, mrr_samples = [], []
+    for _ in range(n_resamples):
+        sample = [ranks[rng.randrange(n)] for _ in range(n)]
+        hit_samples.append(sum(r is not None for r in sample) / n)
+        mrr_samples.append(sum(1.0 / r for r in sample if r is not None) / n)
+
+    def interval(values: list[float]) -> dict[str, float]:
+        values = sorted(values)
+        alpha = (1.0 - confidence) / 2.0
+        lo = values[int(alpha * (len(values) - 1))]
+        hi = values[int(round((1.0 - alpha) * (len(values) - 1)))]
+        return {"low": lo, "high": hi}
+
+    return {"hit_at_k": interval(hit_samples), "mrr": interval(mrr_samples)}
+
+
 def load_testset(path: str) -> list[dict[str, Any]]:
     """Test setini okur; her örnekte `question` ile `expected_source` olduğunu ve
     `expected_page` varsa pozitif bir tam sayı olduğunu doğrular."""
@@ -169,8 +205,12 @@ def main() -> None:
                         help="ingest.py'de kullanılan model (modelleri karşılaştırmak için)")
     parser.add_argument("--mmr", type=float, default=None, metavar="LAMBDA",
                         help="MMR ile çeşitlendirilmiş retrieval'ı ölç (0-1); verilmezse normal sıralama")
+    parser.add_argument("--bootstrap", type=int, default=0, metavar="N",
+                        help="hit@k ve MRR için N yeniden örneklemeyle %%95 güven aralığı (0 = kapalı)")
     parser.add_argument("--output-json", default=None, help="Sonuçları JSON olarak kaydet")
     args = parser.parse_args()
+    if args.bootstrap < 0:
+        parser.error(f"--bootstrap negatif olamaz, verilen: {args.bootstrap}")
     if args.top_k <= 0:
         parser.error(f"--top-k pozitif olmalı, verilen: {args.top_k}")
     if args.mmr is not None and not 0.0 <= args.mmr <= 1.0:
@@ -192,6 +232,13 @@ def main() -> None:
         expected = format_source({"source": r["expected_source"], "page": r["expected_page"]})
         print(f"[{mark:>3}] {r['question']}  (beklenen: {expected})")
     print(f"\nn={result['n']}  hit@{args.top_k}={result['hit_at_k']:.3f}  MRR@{args.top_k}={result['mrr']:.3f}")
+    if args.bootstrap:
+        ci = bootstrap_ci([r["rank"] for r in result["per_question"]], args.bootstrap)
+        result["bootstrap"] = None if ci is None else dict(ci, n_resamples=args.bootstrap, confidence=0.95)
+        if ci is not None:
+            print(f"%95 güven aralığı ({args.bootstrap} bootstrap, soru bazlı): "
+                  f"hit@{args.top_k}=[{ci['hit_at_k']['low']:.3f}, {ci['hit_at_k']['high']:.3f}]  "
+                  f"MRR@{args.top_k}=[{ci['mrr']['low']:.3f}, {ci['mrr']['high']:.3f}]")
     curve = "  ".join(f"@{k}={v:.3f}" for k, v in result["hit_curve"].items())
     print(f"hit@k eğrisi: {curve}")
     if result["mean_distinct_ratio"] is not None:

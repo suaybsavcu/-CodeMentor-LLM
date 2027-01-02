@@ -201,3 +201,27 @@ def test_evaluate_reports_mean_distinct_ratio():
     result = evaluate(retriever, [{"question": "liste nedir", "expected_source": "ders4.pdf"}], top_k=3)
     assert result["per_question"][0]["distinct_ratio"] == 1.0
     assert result["mean_distinct_ratio"] == 1.0
+
+
+def test_bootstrap_ci_brackets_point_estimates_and_is_reproducible():
+    from eval_retrieval import bootstrap_ci
+
+    ranks = [1, 2, None, 1, 3, None, 1, 2, 1, None]
+    hit, mrr = 7 / 10, (1 + 0.5 + 1 + 1 / 3 + 1 + 0.5 + 1) / 10
+    ci = bootstrap_ci(ranks, n_resamples=500, seed=1)
+    assert 0.0 <= ci["hit_at_k"]["low"] <= hit <= ci["hit_at_k"]["high"] <= 1.0
+    assert 0.0 <= ci["mrr"]["low"] <= mrr <= ci["mrr"]["high"] <= 1.0
+    assert bootstrap_ci(ranks, n_resamples=500, seed=1) == ci
+
+
+def test_bootstrap_ci_edge_cases():
+    from eval_retrieval import bootstrap_ci
+
+    assert bootstrap_ci([]) is None
+    all_hits = bootstrap_ci([1, 1, 1], n_resamples=50)
+    assert all_hits["hit_at_k"] == {"low": 1.0, "high": 1.0}
+    assert all_hits["mrr"] == {"low": 1.0, "high": 1.0}
+    with pytest.raises(ValueError):
+        bootstrap_ci([1], n_resamples=0)
+    with pytest.raises(ValueError):
+        bootstrap_ci([1], confidence=1.0)
